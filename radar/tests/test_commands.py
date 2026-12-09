@@ -1,13 +1,16 @@
-"""Testes dos management commands `seed` e `load_municipios`."""
+"""Testes dos management commands `seed` e `load_municipios` e da coleta."""
+import json
 import tempfile
 from decimal import Decimal
 from pathlib import Path
+from unittest.mock import Mock
 
 from django.core.management import call_command
 from django.test import TestCase
 
 from radar.constants import MUNICIPIOS_SEED
-from radar.models import Municipio
+from radar.models import Contratacao, Municipio
+from radar.services.radar import coletar_pncp
 
 
 class TestSeedAndLoadMunicipios(TestCase):
@@ -51,3 +54,41 @@ class TestSeedAndLoadMunicipios(TestCase):
         smm = Municipio.objects.get(codigo_ibge="2929404")
         self.assertFalse(smm.no_anel)
         self.assertEqual(smm.distancia_km, Decimal("200.5"))
+
+
+class TestColetarPNCPCheckpoint(TestCase):
+    def test_coleta_limpa_checkpoint_ao_concluir_e_roda_novamente(self):
+        client = Mock()
+        client.iter_contratacoes.return_value = iter([
+            {
+                "numeroControlePNCP": "12345678000199-1-000001/2026",
+                "objetoCompra": "Aquisição de café torrado",
+                "codigoModalidadeContratacao": 6,
+            }
+        ])
+        with tempfile.TemporaryDirectory() as tmpdir:
+            ckpt = Path(tmpdir) / "checkpoint.json"
+            ckpt.write_text(
+                json.dumps({"modalidade_6": "concluida"}), encoding="utf-8"
+            )
+            _, resumo1 = coletar_pncp(
+                dias=1,
+                modalidades=[6],
+                checkpoint_path=str(ckpt),
+                sem_alerta=True,
+                client=client,
+            )
+            self.assertEqual(resumo1["recebidos"], 1)
+            self.assertEqual(resumo1["novos"], 1)
+            self.assertEqual(json.loads(ckpt.read_text(encoding="utf-8")), {})
+
+            client.iter_contratacoes.return_value = iter([])
+            _, resumo2 = coletar_pncp(
+                dias=1,
+                modalidades=[6],
+                checkpoint_path=str(ckpt),
+                sem_alerta=True,
+                client=client,
+            )
+            self.assertEqual(resumo2["recebidos"], 0)
+            self.assertEqual(Contratacao.objects.count(), 1)

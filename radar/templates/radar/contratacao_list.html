@@ -2,12 +2,63 @@
 <html lang="pt-BR">
 <head>
 <meta charset="utf-8">
+{% if atualizacao_em_andamento %}<meta http-equiv="refresh" content="5">{% endif %}
 <title>Radar de Licitações — Bahia</title>
-<style>body{font-family:system-ui,sans-serif;max-width:960px;margin:2rem auto;padding:0 1rem}table{width:100%;border-collapse:collapse}td,th{border-bottom:1px solid #ddd;padding:.4rem;text-align:left}form{margin-bottom:1rem}input,select{padding:.3rem}</style>
+<style>
+body{font-family:system-ui,sans-serif;max-width:960px;margin:2rem auto;padding:0 1rem}
+table{width:100%;border-collapse:collapse}
+td,th{border-bottom:1px solid #ddd;padding:.4rem;text-align:left}
+form{margin-bottom:1rem}
+input,select,button{padding:.35rem .55rem}
+.toolbar{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:.75rem;margin-bottom:1rem;padding:.75rem;background:#f7f8fa;border:1px solid #e1e4e8;border-radius:6px}
+.toolbar form{margin:0;display:flex;gap:.5rem;align-items:center}
+.status-info{font-size:.9rem;color:#444}
+.msg{padding:.65rem .85rem;border-radius:6px;margin-bottom:1rem;border:1px solid transparent}
+.msg.info{background:#e8f4fd;border-color:#b6dcfe;color:#0c4a6e}
+.msg.success{background:#edf7ed;border-color:#b7dfb9;color:#1e4620}
+.msg.warning{background:#fff8e1;border-color:#ffe082;color:#6d4c00}
+.msg.error{background:#fdecea;border-color:#f5c2c0;color:#611a15}
+</style>
 </head>
 <body>
 <h1>Radar de Licitações — Bahia</h1>
 <p>Contratações do PNCP (UF BA) que passaram pelo radar. Use o admin (<a href="/admin/">/admin/</a>) para gerenciar municípios, órgãos e alertas.</p>
+
+{% if messages %}
+  {% for message in messages %}
+  <div class="msg {{ message.tags }}">{{ message }}</div>
+  {% endfor %}
+{% endif %}
+
+{% if atualizacao_em_andamento %}
+  <div class="msg info">Atualização em andamento no PNCP... Esta página recarrega a cada 5 segundos.</div>
+{% elif ultima_coleta and ultima_coleta.erros %}
+  <div class="msg warning">Última coleta registrou avisos/erros: {{ ultima_coleta.erros|truncatechars:180 }}</div>
+{% endif %}
+
+<div class="toolbar">
+  <div class="status-info">
+    <strong>{{ total_contratacoes }}</strong> contratação(ões) encontrada(s)
+    {% if ultima_coleta %}
+      · Última atualização: {{ ultima_coleta.inicio|date:"d/m/Y H:i" }}
+      ({{ ultima_coleta.registros_recebidos }} recebidos, {{ ultima_coleta.registros_novos }} novos, {{ ultima_coleta.alertas_criados }} alertas)
+    {% endif %}
+  </div>
+  <form method="post" action="{% url 'atualizar_base' %}" onsubmit="const b=this.querySelector('button');b.disabled=true;b.textContent='Iniciando...';">
+    {% csrf_token %}
+    <label for="dias-coleta">Janela:</label>
+    <select id="dias-coleta" name="dias" {% if atualizacao_em_andamento %}disabled{% endif %}>
+      <option value="1">Último 1 dia</option>
+      <option value="7" selected>Últimos 7 dias</option>
+      <option value="15">Últimos 15 dias</option>
+      <option value="30">Últimos 30 dias</option>
+    </select>
+    <button type="submit" id="btn-atualizar-base" {% if atualizacao_em_andamento %}disabled{% endif %}>
+      {% if atualizacao_em_andamento %}Atualizando PNCP...{% else %}Atualizar base{% endif %}
+    </button>
+  </form>
+</div>
+
 <form method="get">
   <input type="text" name="q" placeholder="Buscar no objeto ou nº de controle" value="{{ filtros.q }}" size="40">
   <select name="municipio">
@@ -36,7 +87,7 @@
     <td>{{ c.data_publicacao|default:"—" }}</td>
   </tr>
   {% empty %}
-  <tr><td colspan="6">Nenhuma contratação ainda. Rode <code>python manage.py poll_pncp --dias 7</code>.</td></tr>
+  <tr><td colspan="6">Nenhuma contratação ainda. Clique em <strong>Atualizar base</strong> ou rode <code>python manage.py poll_pncp --dias 7</code>.</td></tr>
   {% endfor %}
 </table>
 </body>

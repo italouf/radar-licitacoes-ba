@@ -1,15 +1,20 @@
-"""Teste da listagem, detalhe e admin (smoke tests de views + filtros)."""
+"""Teste da listagem, detalhe, atualização manual e admin (smoke tests de views + filtros)."""
+from unittest.mock import patch
+
 from django.contrib.auth import get_user_model
 from django.test import TestCase
 from django.urls import reverse
 
-from radar.models import Contratacao, Municipio, Orgao
+from radar import views
+from radar.models import ColetaLog, Contratacao, Municipio, Orgao
 
 
 class TestListagem(TestCase):
-    def test_lista_vazia_responde_200(self):
+    def test_lista_vazia_responde_200_e_mostra_botao_atualizar(self):
         resp = self.client.get(reverse("contratacao_list"))
         self.assertEqual(resp.status_code, 200)
+        self.assertContains(resp, reverse("atualizar_base"))
+        self.assertContains(resp, "Atualizar base")
 
     def test_filtro_por_texto(self):
         Contratacao.objects.create(
@@ -38,6 +43,33 @@ class TestListagem(TestCase):
         )
         self.assertEqual(detail_resp.status_code, 200)
         self.assertContains(detail_resp, c.objeto)
+
+
+class TestAtualizarBase(TestCase):
+    def test_get_nao_permitido(self):
+        resp = self.client.get(reverse("atualizar_base"))
+        self.assertEqual(resp.status_code, 405)
+
+    def test_post_dispara_coleta_em_background_e_redireciona(self):
+        def fake_iniciar(dias):
+            views._COLETA_LOCK.release()
+            return dias
+
+        with patch("radar.views._iniciar_coleta_async", side_effect=fake_iniciar) as mock_bg:
+            resp = self.client.post(reverse("atualizar_base"), {"dias": "15"}, follow=True)
+        self.assertEqual(resp.status_code, 200)
+        mock_bg.assert_called_once_with(15)
+        self.assertContains(resp, "Atualização da base iniciada em segundo plano")
+
+    def test_post_bloqueia_quando_ja_ha_coleta_em_andamento(self):
+        self.assertTrue(views._COLETA_LOCK.acquire(blocking=False))
+        try:
+            resp = self.client.post(reverse("atualizar_base"), {"dias": "7"}, follow=True)
+            self.assertEqual(resp.status_code, 200)
+            self.assertContains(resp, "Já existe uma atualização em andamento")
+            self.assertContains(resp, "Atualizando PNCP...")
+        finally:
+            views._COLETA_LOCK.release()
 
 
 class TestAdmin(TestCase):

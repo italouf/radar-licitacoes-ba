@@ -44,7 +44,7 @@ python manage.py poll_pncp --dias 30 --pca   # inclui o PCA do mês
 
 # 5. Ver no navegador / admin
 python manage.py runserver
-# http://127.0.0.1:8000/  (lista com filtros)  |  http://127.0.0.1:8000/admin/
+# http://127.0.0.1:8000/  (lista com filtros + botão "Atualizar base")  |  http://127.0.0.1:8000/admin/
 ```
 
 Para rodar todo dia (ex.: cron às 06h e 18h, janela da dispensa):
@@ -57,7 +57,10 @@ Para rodar todo dia (ex.: cron às 06h e 18h, janela da dispensa):
 
 1. Coleta contratações publicadas no PNCP por modalidade × janela
    (6 pregão eletrônico, 8 dispensa, 12 credenciamento, 9 inexigibilidade),
-   com checkpoint em `checkpoint.json` para retomar de onde parou.
+   com checkpoint em `checkpoint.json` para retomar de onde parou caso seja
+   interrompido (ao concluir todas as modalidades, o checkpoint é limpo; use
+   `--reiniciar` para ignorar um checkpoint anterior). Também pode ser disparado
+   manualmente pelo botão **Atualizar base** na página inicial.
 2. Salva cada contratação com dedupe por `numeroControlePNCP` — re-coleta
    nunca duplica (a retomada é *at-least-once* por página).
 3. Casa o objeto com as palavras-chave das 3 famílias (22 termos do
@@ -88,7 +91,7 @@ radar/
   constants.py          # famílias, modalidades, 22 palavras-chave, municípios-polo
   services/
     pncp.py             # cliente PNCP (retry, janelas, paginação, checkpoint, filtro)
-    radar.py            # dedupe, filtro de escopo, criação de alertas
+    radar.py            # coleta, dedupe, filtro de escopo, criação de alertas
     notify.py           # Telegram (stub sem token)
   management/commands/
     poll_pncp.py        # coleta + PCA + alertas
@@ -96,8 +99,8 @@ radar/
     load_municipios.py  # importa os 138 candidatos (75 no anel) via CSV
   fixtures/
     orgaos_alvo_prioritarios.csv   # 45 órgãos (nicho-bahia)
-  templates/radar/      # lista com filtros + detalhe da contratação
-  tests/                # filtros, dedupe/alertas, cliente PNCP (mock), views
+  templates/radar/      # lista com filtros + atualização manual + detalhe da contratação
+  tests/                # filtros, dedupe/alertas, cliente PNCP (mock), views, commands
 ```
 
 ## Testes

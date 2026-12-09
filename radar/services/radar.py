@@ -9,16 +9,17 @@ Regras (herdadas do nicho-municipal):
   ainda não classificado (não se descarta o que não se conhece).
 """
 import logging
-from datetime import datetime
+from datetime import date, datetime, timedelta
 from decimal import Decimal, InvalidOperation
 
+from django.conf import settings
 from django.utils import timezone
 from django.utils.timezone import make_aware
 
-from ..constants import EXCLUIR_KEYWORDS, KEYWORDS
-from ..models import Alerta, Contratacao, Municipio, Orgao
+from ..constants import EXCLUIR_KEYWORDS, KEYWORDS, MODALIDADES_COLETAR
+from ..models import Alerta, ColetaLog, Contratacao, Municipio, Orgao, PCAItem
 from .notify import TelegramNotifier, formatar_alerta
-from .pncp import filtrar, normalizar
+from .pncp import PNCPClient, filtrar, normalizar
 
 logger = logging.getLogger(__name__)
 
@@ -188,6 +189,147 @@ def processar_contratacao(raw, notifier=None, incluir=None, excluir=None):
             alerta.destinatario = notifier.chat_id or ""
             alerta.save()
     return contratacao, criado, alerta_criado
+
+
+def coletar_pncp(
+    *,
+    data_inicial=None,
+    data_final=None,
+    dias=7,
+    modalidades=None,
+    uf=None,
+    incluir=None,
+    excluir=None,
+    pca=False,
+    checkpoint_path="checkpoint.json",
+    dry_run=False,
+    sem_alerta=False,
+    reiniciar=False,
+    client=None,
+    notifier=None,
+    stdout=None,
+):
+    """Executa a coleta PNCP no período e registra o ColetaLog.
+
+    O checkpoint serve apenas para retomar uma execução interrompida dentro do
+    mesmo período/UF; ao concluir todas as modalidades, o arquivo de checkpoint
+    é limpo para que a próxima coleta volte a consultar o PNCP.
+    """
+    hoje = date.today()
+    if data_inicial is None or data_final is None:
+        data_final = hoje
+        data_inicial = hoje - timedelta(days=int(dias))
+    uf = uf or getattr(settings, "PNCP_UF", "BA")
+    modalidades = list(modalidades or MODALIDADES_COLETAR)
+    incluir = incluir if incluir is not None else KEYWORDS
+    excluir = excluir if excluir is not None else EXCLUIR_KEYWORDS
+
+    if client is None:
+        client = PNCPClient(
+            pausa=getattr(settings, "PNCP_PAUSA_SEG", 0.5),
+            timeout=getattr(settings, "PNCP_TIMEOUT_SEG", 60),
+            retries=getattr(settings, "PNCP_RETRIES", 5),
+        )
+    if notifier is None and not sem_alerta:
+        notifier = TelegramNotifier()
+
+    periodo_chave = f"{data_inicial.isoformat()}:{data_final.isoformat()}:{uf}"
+    checkpoint = (
+        PNCPClient.carregar_checkpoint(checkpoint_path)
+        if checkpoint_path and not reiniciar
+        else {}
+    )
+    if checkpoint.get("_periodo") != periodo_chave:
+        checkpoint = {"_periodo": periodo_chave}
+
+    log = ColetaLog.objects.create(
+        fonte="pncp",
+        data_inicial=data_inicial,
+        data_final=data_final,
+        modalidades=",".join(str(m) for m in modalidades),
+        checkpoint={"retomado_de": dict(checkpoint)} if len(checkpoint) > 1 else {},
+    )
+
+    recebidos = novos = ignorados = alertas = pca_criados = 0
+    erros = []
+    concluiu_tudo = False
+    try:
+        for modalidade in modalidades:
+            chave = f"modalidade_{modalidade}"
+            if checkpoint.get(chave) == "concluida":
+                if stdout is not None:
+                    stdout.write(f"Modalidade {modalidade}: já concluída no checkpoint, pulando.")
+                continue
+            registros = client.iter_contratacoes(
+                data_inicial, data_final, modalidade, uf=uf
+            )
+            for raw in filtrar(registros, incluir=None, excluir=None):
+                # Filtra depois da coleta (o checkpoint é incompatível com
+                # --incluir/--excluir, como no pncp-cli): carrega tudo e
+                # decide aqui o que vira alerta.
+                recebidos += 1
+                if dry_run:
+                    continue
+                try:
+                    _, criado, alerta = processar_contratacao(
+                        raw, notifier=notifier, incluir=incluir, excluir=excluir
+                    )
+                except Exception as exc:  # noqa: BLE001 — coleta não pode morrer por 1 registro
+                    ignorados += 1
+                    erros.append(f"{raw.get('numeroControlePNCP')}: {exc}")
+                    continue
+                novos += int(criado)
+                alertas += int(alerta)
+            checkpoint[chave] = "concluida"
+            if checkpoint_path and not dry_run:
+                PNCPClient.salvar_checkpoint(checkpoint_path, checkpoint)
+
+        if pca and not dry_run:
+            pca_criados = _coletar_pca(client, data_inicial, data_final, uf)
+            if stdout is not None:
+                stdout.write(f"PCA: {pca_criados} itens coletados.")
+
+        concluiu_tudo = True
+    except Exception as exc:  # noqa: BLE001 — registra o erro no log e re-levanta
+        erros.append(str(exc))
+        raise
+    finally:
+        log.registros_recebidos = recebidos
+        log.registros_novos = novos
+        log.registros_ignorados = ignorados
+        log.alertas_criados = alertas
+        log.erros = "\n".join(erros[:50])
+        log.checkpoint = dict(checkpoint)
+        log.save()
+        if concluiu_tudo and checkpoint_path and not dry_run:
+            PNCPClient.salvar_checkpoint(checkpoint_path, {})
+
+    return log, {
+        "data_inicial": data_inicial,
+        "data_final": data_final,
+        "uf": uf,
+        "modalidades": modalidades,
+        "recebidos": recebidos,
+        "novos": novos,
+        "alertas": alertas,
+        "ignorados": ignorados,
+        "pca_criados": pca_criados,
+    }
+
+
+def _coletar_pca(client, data_inicial, data_final, uf):
+    """PCA mensal: guarda o payload bruto por órgão/ano."""
+    criados = 0
+    for raw in client.iter_pca(data_inicial, data_final, uf=uf):
+        ano = raw.get("ano") or raw.get("anoPca") or data_final.year
+        PCAItem.objects.get_or_create(
+            orgao_cnpj=raw.get("cnpjOrgao") or raw.get("cnpj") or "",
+            ano=int(ano),
+            descricao=(raw.get("descricao") or "")[:500],
+            defaults={"raw": raw},
+        )
+        criados += 1
+    return criados
 
 
 def texto_busca_contratacao(contratacao):
