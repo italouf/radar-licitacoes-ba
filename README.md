@@ -20,7 +20,7 @@ O coletor segue o padrão do [`pncp-cli`](https://github.com/AnxietyLab/pncp-cli
 para o Portal **TCM-BA** (`portaltcm-api.tcm.ba.gov.br`, para municípios ausentes
 no PNCP como Ipecaetá, Lamarão e Saubara) e DSO do `mart_pagador` (`nicho-municipal`).
 
-## Como rodar
+## Como rodar localmente
 
 ```bash
 # 1. Ambiente (uv ou pip)
@@ -31,8 +31,9 @@ uv venv && uv pip install -r requirements.txt
 cp .env.example .env
 # edite o .env: SECRET_KEY, e (opcional) TELEGRAM_BOT_TOKEN e TELEGRAM_CHAT_ID
 
-# 3. Banco + base inicial + DSO
+# 3. Banco + usuário de acesso + base inicial + DSO
 python manage.py migrate
+python manage.py createsuperuser                                    # login obrigatório nas rotas web e /admin/
 python manage.py seed                                               # 6 polos + 45 órgãos estaduais
 python manage.py load_municipios --csv data/municipios_anel.csv     # 138 candidatos (75 no anel)
 python manage.py import_dso --csv data/ranking_pagadores.csv        # DSO por município (mart_pagador)
@@ -49,17 +50,29 @@ python manage.py enviar_resumo_diario
 
 # 6. Ver no navegador / admin
 python manage.py runserver
-# http://127.0.0.1:8000/            -> Oportunidades (filtros, score, triagem, atualização manual)
-# http://127.0.0.1:8000/pca/        -> Demanda Futura (PCA)
-# http://127.0.0.1:8000/municipios/ -> Municípios, logística e risco DSO
-# http://127.0.0.1:8000/admin/      -> Admin
+# http://127.0.0.1:8000/contas/login/ -> Login (usuários do Django/Admin)
+# http://127.0.0.1:8000/              -> Oportunidades (filtros, score, triagem, atualização curta 1–3 dias)
+# http://127.0.0.1:8000/pca/          -> Demanda Futura (PCA)
+# http://127.0.0.1:8000/municipios/   -> Municípios, logística e risco DSO
+# http://127.0.0.1:8000/admin/        -> Admin
 ```
 
-Para rodar todo dia (cron às 06h/18h para coleta e 07h para resumo matinal + lembretes D-1/D-0):
+## Preparação para produção / PaaS gratuita
+
+- **Autenticação obrigatória (`@login_required`):** todas as páginas e endpoints de coleta (`/`, `/atualizar/`, `/atualizar-tcm/`, `/pca/`, `/municipios/`, `/contratacao/...`) exigem usuário autenticado via `/contas/login/` (mesma base de usuários do `/admin/`). Apenas `/healthz/` permanece público para healthcheck de PaaS.
+- **PostgreSQL via `DATABASE_URL`:** em PaaS com disco efêmero, defina `DATABASE_URL` (ex.: Neon, Supabase, Render Postgres) para persistir o banco via `dj-database-url` + `psycopg`. Sem `DATABASE_URL`, usa `db.sqlite3`.
+- **Coleta pesada fora do worker HTTP:** o botão **Atualizar base** na web é limitado a **1–3 dias** (`RADAR_WEB_MAX_DIAS=3`) para evitar timeout/rate-limit no worker HTTP. Coletas maiores devem rodar via cron/job externo:
 
 ```bash
 0 6,18 * * * cd /caminho/radar-licitacoes-ba && .venv/bin/python manage.py poll_pncp --dias 1 --itens >> logs/poll.log 2>&1
 0 7 * * * cd /caminho/radar-licitacoes-ba && .venv/bin/python manage.py enviar_resumo_diario >> logs/resumo.log 2>&1
+```
+
+- **Arquivos estáticos, proxy HTTPS e Gunicorn:** `requirements.txt` inclui `gunicorn` e `whitenoise`, `Procfile` sobe `config.wsgi`, e `settings.py` lê `ALLOWED_HOSTS` e `CSRF_TRUSTED_ORIGINS` do ambiente. No build de deploy, rode:
+
+```bash
+python manage.py collectstatic --noinput
+python manage.py migrate --noinput
 ```
 
 ## Funcionalidades implementadas
@@ -76,7 +89,9 @@ Para rodar todo dia (cron às 06h/18h para coleta e 07h para resumo matinal + le
 
 ```
 manage.py
-config/                 # settings (SQLite por padrão, .env), urls, wsgi/asgi
+Procfile                # gunicorn config.wsgi para PaaS
+requirements.txt        # Django, requests, dotenv, gunicorn, whitenoise, dj-database-url, psycopg
+config/                 # settings (SQLite/PostgreSQL via DATABASE_URL, WhiteNoise, CSRF), urls, wsgi/asgi
 radar/
   models.py             # Municipio (+DSO), Orgao (+prioritario/aliases/orgao_canonico),
                         # Contratacao (+score/triagem), ItemContratacao, PCAItem, Alerta, ColetaLog
@@ -95,8 +110,10 @@ radar/
     notify_pending.py   # reenvio de alertas pendentes
     seed.py             # base inicial (municípios-polo + 45 órgãos-alvo)
     load_municipios.py  # importa os 138 candidatos (75 no anel) via CSV
-  templates/radar/      # base, listagem, detalhe+triagem, PCA e municípios/DSO
-  tests/                # filtros, models/score/órgãos, clientes PNCP/TCM, views, commands
+  templates/
+    registration/login.html
+    radar/              # base, listagem, detalhe+triagem, PCA e municípios/DSO
+  tests/                # filtros, models/score/órgãos, clientes PNCP/TCM, views/auth, commands
 ```
 
 ## Testes

@@ -1,7 +1,9 @@
-"""Testes das views, filtros avançados, itens sob demanda, triagem, PCA, DSO e admin."""
+"""Testes das views, autenticação obrigatória, healthcheck, filtros, triagem e produção."""
 from decimal import Decimal
 from unittest.mock import patch
 
+import dj_database_url
+from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.test import TestCase
 from django.urls import reverse
@@ -11,12 +13,51 @@ from radar import views
 from radar.models import Contratacao, ItemContratacao, Municipio, Orgao, PCAItem
 
 
+class TestAutenticacaoEHealthcheck(TestCase):
+    def test_healthz_responde_200_sem_login(self):
+        resp = self.client.get(reverse("healthz"))
+        self.assertEqual(resp.status_code, 200)
+        self.assertEqual(resp.json(), {"status": "ok"})
+
+    def test_rotas_internas_exigem_login(self):
+        rotas_get = [
+            reverse("contratacao_list"),
+            reverse("pca_list"),
+            reverse("municipios_list"),
+            reverse("contratacao_detail", args=["X-1"]),
+        ]
+        for url in rotas_get:
+            with self.subTest(url=url):
+                resp = self.client.get(url)
+                self.assertEqual(resp.status_code, 302)
+                self.assertIn(reverse("login"), resp["Location"])
+
+        rotas_post = [
+            reverse("atualizar_base"),
+            reverse("atualizar_tcm"),
+            reverse("coletar_pca"),
+            reverse("buscar_itens_contratacao", args=["X-1"]),
+            reverse("atualizar_triagem", args=["X-1"]),
+        ]
+        for url in rotas_post:
+            with self.subTest(url=url):
+                resp = self.client.post(url)
+                self.assertEqual(resp.status_code, 302)
+                self.assertIn(reverse("login"), resp["Location"])
+
+
 class TestListagemEFiltros(TestCase):
+    def setUp(self):
+        User = get_user_model()
+        self.user = User.objects.create_user("socio", password="x")
+        self.client.force_login(self.user)
+
     def test_lista_vazia_responde_200_e_mostra_botao_atualizar(self):
         resp = self.client.get(reverse("contratacao_list"))
         self.assertEqual(resp.status_code, 200)
         self.assertContains(resp, reverse("atualizar_base"))
         self.assertContains(resp, "Atualizar base")
+        self.assertContains(resp, "@socio")
 
     def test_filtro_por_texto(self):
         Contratacao.objects.create(
@@ -93,6 +134,11 @@ class TestListagemEFiltros(TestCase):
 
 
 class TestAcoesDetalheEPages(TestCase):
+    def setUp(self):
+        User = get_user_model()
+        self.user = User.objects.create_user("socio", password="x")
+        self.client.force_login(self.user)
+
     def test_buscar_itens_sob_demanda(self):
         c = Contratacao.objects.create(
             numero_controle_pncp="13646740000141-1-000069/2026",
@@ -116,8 +162,6 @@ class TestAcoesDetalheEPages(TestCase):
         self.assertContains(resp, "Água mineral 20L")
 
     def test_atualizar_triagem(self):
-        User = get_user_model()
-        socio = User.objects.create_user("socio", password="x")
         c = Contratacao.objects.create(
             numero_controle_pncp="13646740000141-1-000070/2026",
             modalidade_codigo=8,
@@ -127,7 +171,7 @@ class TestAcoesDetalheEPages(TestCase):
             reverse("atualizar_triagem", args=[c.numero_controle_pncp]),
             {
                 "triagem_status": "participar",
-                "responsavel": str(socio.id),
+                "responsavel": str(self.user.id),
                 "observacoes": "Margem estimada 18%",
             },
             follow=True,
@@ -135,7 +179,7 @@ class TestAcoesDetalheEPages(TestCase):
         self.assertEqual(resp.status_code, 200)
         c.refresh_from_db()
         self.assertEqual(c.triagem_status, "participar")
-        self.assertEqual(c.responsavel_id, socio.id)
+        self.assertEqual(c.responsavel_id, self.user.id)
         self.assertEqual(c.observacoes, "Margem estimada 18%")
 
     def test_pca_list_e_municipios_list_respondem_200(self):
@@ -164,11 +208,16 @@ class TestAcoesDetalheEPages(TestCase):
 
 
 class TestAtualizarBase(TestCase):
+    def setUp(self):
+        User = get_user_model()
+        self.user = User.objects.create_user("socio", password="x")
+        self.client.force_login(self.user)
+
     def test_get_nao_permitido(self):
         resp = self.client.get(reverse("atualizar_base"))
         self.assertEqual(resp.status_code, 405)
 
-    def test_post_dispara_coleta_em_background_e_redireciona(self):
+    def test_post_dispara_coleta_em_background_e_respeita_teto_web(self):
         def fake_iniciar(dias):
             views._COLETA_LOCK.release()
             return dias
@@ -176,13 +225,13 @@ class TestAtualizarBase(TestCase):
         with patch("radar.views._iniciar_coleta_async", side_effect=fake_iniciar) as mock_bg:
             resp = self.client.post(reverse("atualizar_base"), {"dias": "15"}, follow=True)
         self.assertEqual(resp.status_code, 200)
-        mock_bg.assert_called_once_with(15)
-        self.assertContains(resp, "Atualização da base iniciada em segundo plano")
+        mock_bg.assert_called_once_with(settings.RADAR_WEB_MAX_DIAS)
+        self.assertContains(resp, "Janela web limitada")
 
     def test_post_bloqueia_quando_ja_ha_coleta_em_andamento(self):
         self.assertTrue(views._COLETA_LOCK.acquire(blocking=False))
         try:
-            resp = self.client.post(reverse("atualizar_base"), {"dias": "7"}, follow=True)
+            resp = self.client.post(reverse("atualizar_base"), {"dias": "2"}, follow=True)
             self.assertEqual(resp.status_code, 200)
             self.assertContains(resp, "Já existe uma atualização em andamento")
             self.assertContains(resp, "Atualizando PNCP...")
@@ -190,11 +239,17 @@ class TestAtualizarBase(TestCase):
             views._COLETA_LOCK.release()
 
 
-class TestAdmin(TestCase):
+class TestProducaoEAdmin(TestCase):
     def setUp(self):
         User = get_user_model()
         user = User.objects.create_superuser("admin", "admin@example.com", "secret")
         self.client.force_login(user)
+
+    def test_whitenoise_e_dj_database_url_configurados(self):
+        self.assertIn("whitenoise.middleware.WhiteNoiseMiddleware", settings.MIDDLEWARE)
+        parsed = dj_database_url.parse("postgres://user:pass@db.example.com:5432/radar")
+        self.assertEqual(parsed["ENGINE"], "django.db.backends.postgresql")
+        self.assertEqual(parsed["NAME"], "radar")
 
     def test_admin_changelists_respondem_200(self):
         Municipio.objects.create(codigo_ibge="2927408", nome="Salvador", polo="RMS")

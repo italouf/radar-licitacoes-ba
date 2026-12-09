@@ -2,10 +2,13 @@ import logging
 import threading
 from decimal import Decimal
 
+from django.conf import settings
 from django.contrib import messages
 from django.contrib.auth import get_user_model
-from django.db import connections
+from django.contrib.auth.decorators import login_required
+from django.db import connection, connections
 from django.db.models import Count, Q
+from django.http import JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
 from django.views.decorators.http import require_POST
@@ -20,6 +23,15 @@ _COLETA_LOCK = threading.Lock()
 STATUS_ENCERRADOS = ("homologad", "revogad", "anulad", "fracassad", "desert", "encerrad", "suspens")
 
 
+def healthz(request):
+    """Healthcheck leve para PaaS (sem autenticação e sem expor dados)."""
+    with connection.cursor() as cursor:
+        cursor.execute("SELECT 1")
+        cursor.fetchone()
+    return JsonResponse({"status": "ok"})
+
+
+@login_required
 def contratacao_list(request):
     qs = Contratacao.objects.select_related("municipio", "orgao", "responsavel").all()
 
@@ -100,6 +112,7 @@ def contratacao_list(request):
         .distinct()
         .order_by("polo")
     )
+    web_max_dias = getattr(settings, "RADAR_WEB_MAX_DIAS", 3)
 
     return render(
         request,
@@ -114,6 +127,8 @@ def contratacao_list(request):
             "familias": FAMILIAS_ALVO,
             "triagem_choices": Contratacao.TRIAGEM_CHOICES,
             "teto_dispensa": TETO_DISPENSA,
+            "web_max_dias": web_max_dias,
+            "web_dias_opcoes": list(range(1, web_max_dias + 1)),
             "ultima_coleta": ultima_coleta,
             "atualizacao_em_andamento": atualizacao_em_andamento,
             "filtros": {
@@ -156,13 +171,16 @@ def _iniciar_coleta_async(dias):
     return thread
 
 
+@login_required
 @require_POST
 def atualizar_base(request):
+    max_dias = getattr(settings, "RADAR_WEB_MAX_DIAS", 3)
     try:
-        dias = int(request.POST.get("dias", "7"))
+        dias_req = int(request.POST.get("dias", "1"))
     except (TypeError, ValueError):
-        dias = 7
-    dias = max(1, min(dias, 90))
+        dias_req = 1
+    dias = max(1, min(dias_req, max_dias))
+    limitado = dias_req > max_dias
 
     if not _COLETA_LOCK.acquire(blocking=False):
         messages.warning(
@@ -177,11 +195,18 @@ def atualizar_base(request):
         _COLETA_LOCK.release()
         raise
 
-    messages.info(
-        request,
-        f"Atualização da base iniciada em segundo plano (últimos {dias} dia(s)). "
-        "A página será atualizada automaticamente até a conclusão.",
-    )
+    if limitado:
+        messages.warning(
+            request,
+            f"Janela web limitada a {max_dias} dia(s) para evitar timeout no servidor. "
+            f"Coleta iniciada para os últimos {dias} dia(s); para períodos maiores, use `poll_pncp` via cron.",
+        )
+    else:
+        messages.info(
+            request,
+            f"Atualização da base iniciada em segundo plano (últimos {dias} dia(s)). "
+            "A página será atualizada automaticamente até a conclusão.",
+        )
     return redirect("contratacao_list")
 
 
@@ -206,6 +231,7 @@ def _iniciar_tcm_async(apenas_sem_pncp):
     return thread
 
 
+@login_required
 @require_POST
 def atualizar_tcm(request):
     apenas_sem_pncp = request.POST.get("escopo", "sem_pncp") != "anel"
@@ -227,6 +253,7 @@ def atualizar_tcm(request):
     return redirect("contratacao_list")
 
 
+@login_required
 def contratacao_detail(request, numero_controle):
     contratacao = get_object_or_404(
         Contratacao.objects.select_related("municipio", "orgao", "responsavel").prefetch_related(
@@ -246,6 +273,7 @@ def contratacao_detail(request, numero_controle):
     )
 
 
+@login_required
 @require_POST
 def buscar_itens_contratacao(request, numero_controle):
     contratacao = get_object_or_404(Contratacao, numero_controle_pncp=numero_controle)
@@ -261,6 +289,7 @@ def buscar_itens_contratacao(request, numero_controle):
     return redirect("contratacao_detail", numero_controle=contratacao.numero_controle_pncp)
 
 
+@login_required
 @require_POST
 def atualizar_triagem(request, numero_controle):
     contratacao = get_object_or_404(Contratacao, numero_controle_pncp=numero_controle)
@@ -282,6 +311,7 @@ def atualizar_triagem(request, numero_controle):
     return redirect("contratacao_detail", numero_controle=contratacao.numero_controle_pncp)
 
 
+@login_required
 def pca_list(request):
     qs = PCAItem.objects.select_related("orgao", "municipio").all()
     q = request.GET.get("q", "").strip()
@@ -322,6 +352,7 @@ def pca_list(request):
     )
 
 
+@login_required
 @require_POST
 def coletar_pca_view(request):
     try:
@@ -332,6 +363,7 @@ def coletar_pca_view(request):
     return redirect("pca_list")
 
 
+@login_required
 def municipios_list(request):
     qs = Municipio.objects.annotate(
         qtd_pncp=Count("contratacao", filter=Q(contratacao__fonte="pncp")),

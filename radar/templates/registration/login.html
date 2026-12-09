@@ -1,0 +1,28 @@
+{% extends "radar/base.html" %}
+
+{% block title %}Entrar — Radar de Licitações{% endblock %}
+
+{% block content %}
+<div class="card" style="max-width:420px;margin:2rem auto">
+  <h2 style="margin-top:0">Acesso interno</h2>
+  <p class="muted">Entre com seu usuário do Django/Admin para acessar o Radar de Licitações.</p>
+
+  {% if form.errors %}
+    <div class="msg error">Usuário ou senha inválidos. Tente novamente.</div>
+  {% endif %}
+
+  <form method="post">
+    {% csrf_token %}
+    <p>
+      <label for="id_username"><strong>Usuário:</strong></label><br>
+      <input type="text" name="username" id="id_username" autofocus required style="width:100%;box-sizing:border-box">
+    </p>
+    <p>
+      <label for="id_password"><strong>Senha:</strong></label><br>
+      <input type="password" name="password" id="id_password" required style="width:100%;box-sizing:border-box">
+    </p>
+    {% if next %}<input type="hidden" name="next" value="{{ next }}">{% endif %}
+    <button type="submit" class="primary" style="width:100%">Entrar</button>
+  </form>
+</div>
+{% endblock %}

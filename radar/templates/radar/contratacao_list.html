@@ -21,14 +21,13 @@
     {% endif %}
   </div>
   <div style="display:flex;flex-wrap:wrap;gap:.5rem;align-items:center">
-    <form method="post" action="{% url 'atualizar_base' %}" onsubmit="const b=this.querySelector('button');b.disabled=true;b.textContent='Iniciando...';">
+    <form method="post" action="{% url 'atualizar_base' %}" onsubmit="const b=this.querySelector('button');b.disabled=true;b.textContent='Iniciando...';" title="Janela web limitada a {{ web_max_dias }} dia(s); janelas maiores devem rodar via cron com poll_pncp.">
       {% csrf_token %}
       <label for="dias-coleta"><small>PNCP:</small></label>
       <select id="dias-coleta" name="dias" {% if atualizacao_em_andamento %}disabled{% endif %}>
-        <option value="1">1 dia</option>
-        <option value="7" selected>7 dias</option>
-        <option value="15">15 dias</option>
-        <option value="30">30 dias</option>
+        {% for d in web_dias_opcoes %}
+          <option value="{{ d }}" {% if d == 1 %}selected{% endif %}>{% if d == 1 %}Último 1 dia{% else %}Últimos {{ d }} dias{% endif %}</option>
+        {% endfor %}
       </select>
       <button type="submit" class="primary" id="btn-atualizar-base" {% if atualizacao_em_andamento %}disabled{% endif %}>
         {% if atualizacao_em_andamento %}Atualizando PNCP...{% else %}Atualizar base{% endif %}

@@ -12,7 +12,7 @@
   a:hover{text-decoration:underline}
   nav.topnav{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:.75rem;padding-bottom:.75rem;margin-bottom:1.25rem;border-bottom:2px solid var(--border)}
   nav.topnav .brand{font-size:1.2rem;font-weight:700;color:#111}
-  nav.topnav .links{display:flex;flex-wrap:wrap;gap:1rem;font-size:.95rem}
+  nav.topnav .links{display:flex;flex-wrap:wrap;gap:1rem;align-items:center;font-size:.95rem}
   table{width:100%;border-collapse:collapse;font-size:.92rem}
   td,th{border-bottom:1px solid #ddd;padding:.5rem .45rem;text-align:left;vertical-align:top}
   th{background:var(--panel);font-weight:600;white-space:nowrap}
@@ -45,12 +45,19 @@
 <body>
 <nav class="topnav">
   <a class="brand" href="{% url 'contratacao_list' %}">Radar de Licitações — Bahia</a>
+  {% if request.user.is_authenticated %}
   <div class="links">
     <a href="{% url 'contratacao_list' %}">Oportunidades</a>
     <a href="{% url 'pca_list' %}">Demanda Futura (PCA)</a>
     <a href="{% url 'municipios_list' %}">Municípios &amp; DSO</a>
     <a href="/admin/">Admin</a>
+    <small>@{{ request.user.username }}</small>
+    <form method="post" action="{% url 'logout' %}" style="margin:0">
+      {% csrf_token %}
+      <button type="submit" style="padding:.2rem .5rem;font-size:.85rem">Sair</button>
+    </form>
   </div>
+  {% endif %}
 </nav>
 
 {% if messages %}
