@@ -1,0 +1,56 @@
+{% extends "radar/base.html" %}
+
+{% block title %}Demanda Futura (PCA) — Radar de Licitações{% endblock %}
+
+{% block content %}
+<div class="toolbar">
+  <div class="status-info">
+    <strong>{{ total_itens }}</strong> item(ns) do PCA encontrados (demanda futura declarada pelos órgãos no PNCP).
+  </div>
+  <form method="post" action="{% url 'coletar_pca' %}" onsubmit="const b=this.querySelector('button');b.disabled=true;b.textContent='Consultando PCA...';">
+    {% csrf_token %}
+    <button type="submit" class="primary">Coletar PCA dos órgãos monitorados</button>
+  </form>
+</div>
+
+<form method="get" class="filters">
+  <input type="text" name="q" placeholder="Buscar descrição, órgão ou CNPJ" value="{{ filtros.q }}" size="36">
+  <select name="ano">
+    <option value="">Todos os anos</option>
+    {% for a in anos %}<option value="{{ a }}" {% if filtros.ano == a|stringformat:"s" %}selected{% endif %}>{{ a }}</option>{% endfor %}
+  </select>
+  <select name="familia">
+    <option value="">Todas as famílias</option>
+    {% for codigo, info in familias.items %}<option value="{{ codigo }}" {% if filtros.familia == codigo %}selected{% endif %}>{{ codigo }} — {{ info.nome }}</option>{% endfor %}
+  </select>
+  <label class="chk"><input type="checkbox" name="relevante" value="1" {% if filtros.relevante %}checked{% endif %}> Somente relevantes (keywords)</label>
+  <button type="submit" class="primary">Filtrar</button>
+  <a href="{% url 'pca_list' %}" style="font-size:.88rem">Limpar</a>
+</form>
+
+<table>
+  <tr><th>Ano / Família</th><th>Órgão</th><th>Item / Classificação</th><th>Qtd. / Unid.</th><th>Valor estimado</th><th>Data desejada</th></tr>
+  {% for item in itens %}
+  <tr>
+    <td>
+      <strong>{{ item.ano }}</strong>
+      {% if item.familia_codigo %}<br><span class="badge badge-roxo">{{ item.familia_codigo }}</span>{% endif %}
+    </td>
+    <td>
+      {{ item.orgao_nome|default:item.orgao_cnpj|default:"—" }}
+      {% if item.orgao_cnpj %}<br><small>{{ item.orgao_cnpj }}</small>{% endif %}
+    </td>
+    <td>
+      {{ item.descricao|truncatechars:160 }}
+      {% if item.classificacao_nome %}<br><small>{{ item.classificacao_codigo }} {{ item.classificacao_nome }}</small>{% endif %}
+      {% if item.keywords_casadas %}<br><small>🔑 {{ item.keywords_casadas }}</small>{% endif %}
+    </td>
+    <td>{{ item.quantidade|default:"—" }} {{ item.unidade }}</td>
+    <td>{% if item.valor_estimado %}R$ {{ item.valor_estimado }}{% else %}—{% endif %}</td>
+    <td>{{ item.data_desejada|date:"d/m/Y"|default:"—" }}</td>
+  </tr>
+  {% empty %}
+  <tr><td colspan="6">Nenhum item de PCA coletado ainda. Clique em <strong>Coletar PCA dos órgãos monitorados</strong> ou rode <code>python manage.py poll_pncp --pca</code>.</td></tr>
+  {% endfor %}
+</table>
+{% endblock %}

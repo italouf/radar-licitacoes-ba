@@ -1,0 +1,52 @@
+{% extends "radar/base.html" %}
+
+{% block title %}Municípios &amp; DSO — Radar de Licitações{% endblock %}
+
+{% block content %}
+<div class="toolbar">
+  <div class="status-info">
+    <strong>{{ municipios|length }}</strong> município(s) listado(s) · DSO (dias entre liquidação e pagamento) do <code>mart_pagador</code> e cobertura PNCP vs TCM-BA.
+  </div>
+</div>
+
+<form method="get" class="filters">
+  <select name="polo">
+    <option value="">Todos os polos</option>
+    {% for p in polos %}<option value="{{ p }}" {% if filtros.polo == p %}selected{% endif %}>{{ p }}</option>{% endfor %}
+  </select>
+  <select name="no_anel">
+    <option value="">Anel (todos)</option>
+    <option value="1" {% if filtros.no_anel == "1" %}selected{% endif %}>No anel (75 municípios)</option>
+    <option value="0" {% if filtros.no_anel == "0" %}selected{% endif %}>Fora do anel / Ferry</option>
+  </select>
+  <select name="risco">
+    <option value="">Risco DSO (todos)</option>
+    <option value="baixo" {% if filtros.risco == "baixo" %}selected{% endif %}>Baixo (&lt; 10d)</option>
+    <option value="medio" {% if filtros.risco == "medio" %}selected{% endif %}>Médio (10–29d)</option>
+    <option value="alto" {% if filtros.risco == "alto" %}selected{% endif %}>Alto (≥ 30d)</option>
+    <option value="sem_dados" {% if filtros.risco == "sem_dados" %}selected{% endif %}>Sem dados (n&lt;30)</option>
+  </select>
+  <button type="submit" class="primary">Filtrar</button>
+  <a href="{% url 'municipios_list' %}" style="font-size:.88rem">Limpar</a>
+</form>
+
+<table>
+  <tr><th>Município (IBGE)</th><th>Polo / Distância</th><th>Anel</th><th>DSO Mediana</th><th>DSO p90 / Empenhos</th><th>PNCP / TCM / Relev.</th></tr>
+  {% for m in municipios %}
+  <tr>
+    <td><strong>{{ m.nome }}</strong><br><small>{{ m.codigo_ibge }}</small></td>
+    <td>{{ m.polo|default:"—" }}{% if m.distancia_km %}<br><small>{{ m.distancia_km }} km{% if m.ferry %} (ferry){% endif %}</small>{% endif %}</td>
+    <td>{% if m.no_anel %}<span class="badge badge-verde">No anel</span>{% else %}<span class="badge badge-cinza">Fora</span>{% endif %}</td>
+    <td>
+      {% if m.dso_mediana is not None %}
+        <span class="badge badge-{{ m.dso_risco }}">{{ m.dso_mediana }} dias</span>
+      {% else %}
+        <small class="muted">{{ m.dso_status|default:"sem dados" }}</small>
+      {% endif %}
+    </td>
+    <td>{% if m.dso_p90 is not None %}{{ m.dso_p90 }} d{% else %}—{% endif %}{% if m.dso_empenhos %}<br><small>{{ m.dso_empenhos }} emp.</small>{% endif %}</td>
+    <td>{{ m.qtd_pncp }} PNCP · {{ m.qtd_tcm }} TCM · <strong>{{ m.qtd_relevantes }} relev.</strong></td>
+  </tr>
+  {% endfor %}
+</table>
+{% endblock %}

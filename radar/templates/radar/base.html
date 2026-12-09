@@ -1,0 +1,64 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+{% block extra_head %}{% endblock %}
+<title>{% block title %}Radar de Licitações — Bahia{% endblock %}</title>
+<style>
+  :root{--bg:#ffffff;--muted:#555;--border:#e1e4e8;--panel:#f7f8fa;--blue:#0969da}
+  body{font-family:system-ui,-apple-system,sans-serif;max-width:1180px;margin:1.5rem auto;padding:0 1rem;color:#1f2328;line-height:1.45}
+  a{color:var(--blue);text-decoration:none}
+  a:hover{text-decoration:underline}
+  nav.topnav{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:.75rem;padding-bottom:.75rem;margin-bottom:1.25rem;border-bottom:2px solid var(--border)}
+  nav.topnav .brand{font-size:1.2rem;font-weight:700;color:#111}
+  nav.topnav .links{display:flex;flex-wrap:wrap;gap:1rem;font-size:.95rem}
+  table{width:100%;border-collapse:collapse;font-size:.92rem}
+  td,th{border-bottom:1px solid #ddd;padding:.5rem .45rem;text-align:left;vertical-align:top}
+  th{background:var(--panel);font-weight:600;white-space:nowrap}
+  input,select,button,textarea{padding:.35rem .55rem;border:1px solid #d0d7de;border-radius:5px;font:inherit}
+  button{cursor:pointer;background:#fff}
+  button.primary{background:#0969da;color:#fff;border-color:#0969da}
+  button.primary:disabled,button:disabled{opacity:.6;cursor:not-allowed}
+  .toolbar{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:.75rem;margin-bottom:1rem;padding:.75rem;background:var(--panel);border:1px solid var(--border);border-radius:6px}
+  .toolbar form{margin:0;display:flex;flex-wrap:wrap;gap:.5rem;align-items:center}
+  .card{padding:.85rem 1rem;background:var(--panel);border:1px solid var(--border);border-radius:6px;margin-bottom:1rem}
+  .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:1rem;margin-bottom:1rem}
+  .status-info{font-size:.9rem;color:#444}
+  .msg{padding:.65rem .85rem;border-radius:6px;margin-bottom:1rem;border:1px solid transparent}
+  .msg.info{background:#e8f4fd;border-color:#b6dcfe;color:#0c4a6e}
+  .msg.success{background:#edf7ed;border-color:#b7dfb9;color:#1e4620}
+  .msg.warning{background:#fff8e1;border-color:#ffe082;color:#6d4c00}
+  .msg.error{background:#fdecea;border-color:#f5c2c0;color:#611a15}
+  .badge{display:inline-block;padding:.12rem .42rem;border-radius:4px;font-size:.76rem;font-weight:600;background:#eaeef2;color:#24292f;white-space:nowrap}
+  .badge-alta,.badge-verde{background:#dafbe1;color:#116329}
+  .badge-media,.badge-amarelo{background:#fff8c5;color:#7d4e00}
+  .badge-baixa,.badge-cinza{background:#eaeef2;color:#57606a}
+  .badge-alto,.badge-vermelho{background:#ffebe9;color:#cf222e}
+  .badge-azul{background:#ddf4ff;color:#0969da}
+  .badge-roxo{background:#fbefff;color:#8250df}
+  .filters{display:flex;flex-wrap:wrap;gap:.5rem .75rem;align-items:center;margin-bottom:1rem;padding:.75rem;background:#fff;border:1px solid var(--border);border-radius:6px}
+  .filters label.chk{display:inline-flex;align-items:center;gap:.3rem;font-size:.88rem;cursor:pointer}
+  small,.muted{color:var(--muted)}
+</style>
+</head>
+<body>
+<nav class="topnav">
+  <a class="brand" href="{% url 'contratacao_list' %}">Radar de Licitações — Bahia</a>
+  <div class="links">
+    <a href="{% url 'contratacao_list' %}">Oportunidades</a>
+    <a href="{% url 'pca_list' %}">Demanda Futura (PCA)</a>
+    <a href="{% url 'municipios_list' %}">Municípios &amp; DSO</a>
+    <a href="/admin/">Admin</a>
+  </div>
+</nav>
+
+{% if messages %}
+  {% for message in messages %}
+  <div class="msg {{ message.tags }}">{{ message }}</div>
+  {% endfor %}
+{% endif %}
+
+{% block content %}{% endblock %}
+</body>
+</html>
