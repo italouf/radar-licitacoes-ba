@@ -1,9 +1,7 @@
 """Cliente PNCP — implementação própria, seguindo o padrão do pncp-cli
 (AnxietyLab/pncp-cli, MIT), sem copiar o código dele.
 
-Endpoints: APIs públicas GET do PNCP, /api/consulta/v1 e /api/pncp/v1
-(as mesmas bases do config.yaml do nicho-municipal; a v3 devolveu 403
-neste ambiente em 09/12/2026, e a v1 respondeu 200).
+Endpoints: APIs públicas GET do PNCP, /api/consulta/v1 e /api/pncp/v1.
 Particularidades tratadas (documentadas no README do pncp-cli):
 - o WAF recusa conexões sem User-Agent de navegador; /consulta exige
   Accept: application/json;
@@ -11,8 +9,9 @@ Particularidades tratadas (documentadas no README do pncp-cli):
   ambos são retentados respeitando Retry-After;
 - a API /consulta rejeita períodos maiores que 365 dias (HTTP 422) — o
   cliente divide o intervalo em janelas válidas automaticamente;
-- coleção vazia é sinalizada como 404 com mensagem descritiva — vira lista
-  vazia; 404 de detalhe continua sendo erro;
+- coleção vazia é sinalizada como 404 com mensagem descritiva ou 204 No Content —
+  vira lista vazia; 404 de detalhe continua sendo tratado como None;
+- /itens devolve array JSON direto (não objeto paginado com `data`);
 - paginação é seguida até o fim (tamanhoPagina padrão 10 trunca sem aviso).
 """
 import json
@@ -106,9 +105,8 @@ class PNCPClient:
                 logger.warning("PNCP: erro de rede (%s), tentando em %ss", exc, espera)
                 time.sleep(espera)
                 continue
-            if resp.status_code == 404:
-                # Coleção vazia vem como 404 descritivo; detalhe ausente é erro.
-                # Quem chama decide: aqui devolvemos None e o chamador trata.
+            if resp.status_code in (204, 404):
+                # 204/404 em coleção vazia -> None (chamador trata como lista vazia).
                 return None
             if resp.status_code == 429 or _parece_html(resp):
                 espera = _retry_after(resp) or min(2**tentativa, 60)
@@ -120,11 +118,13 @@ class PNCPClient:
                 time.sleep(min(2**tentativa, 30))
                 continue
             resp.raise_for_status()
+            if not getattr(resp, "content", b"dummy"):
+                return None
             return resp.json()
         raise RuntimeError(f"PNCP: falhou após {self.retries} tentativas: {ultimo_erro}")
 
     def _paginar(self, url, params, chave="data"):
-        """Segue a paginação até o fim; devolve os registros um a um."""
+        """Segue a paginação até o fim; aceita lista direta ou objeto paginado."""
         params = dict(params or {})
         params.setdefault("tamanhoPagina", 50)
         pagina = 1
@@ -132,6 +132,11 @@ class PNCPClient:
             params["pagina"] = pagina
             payload = self._get(url, params)
             if payload is None:
+                return
+            if isinstance(payload, list):
+                if not payload:
+                    return
+                yield from payload
                 return
             registros = payload.get(chave) or payload.get("data") or []
             if not registros:
@@ -165,28 +170,43 @@ class PNCPClient:
             inicio = janela_fim + timedelta(days=1)
 
     def detalhe_contratacao(self, numero_controle):
-        """Detalhe + itens de uma contratação (API /api/pncp/v3)."""
+        """Detalhe (/api/consulta/v1) e itens (/api/pncp/v1) de uma contratação."""
         cnpj, ano, sequencial = _decompor_controle(numero_controle)
-        base = f"{PNCP_BASE}/orgaos/{cnpj}/compras/{ano}/{sequencial}"
-        detalhe = self._get(base)
-        itens = list(self._paginar(f"{base}/itens", {})) if detalhe else []
+        detalhe = None
+        try:
+            detalhe = self._get(f"{CONSULTA_BASE}/orgaos/{cnpj}/compras/{ano}/{sequencial}")
+        except Exception as exc:  # noqa: BLE001 — busca itens mesmo se detalhe falhar
+            logger.warning("PNCP detalhe falhou para %s: %s", numero_controle, exc)
+        itens_url = f"{PNCP_BASE}/orgaos/{cnpj}/compras/{ano}/{sequencial}/itens"
+        itens = list(self._paginar(itens_url, {}))
         return detalhe, itens
 
-    def iter_pca(self, data_inicial, data_final, uf="BA"):
-        """PCA (Plano de Contratações Anual) no período — demanda futura.
+    def iter_pca(self, data_inicial, data_final, uf="BA", cnpjs=None):
+        """PCA via /api/consulta/v1/pca/atualizacao (filtrado por CNPJ para evitar timeout).
 
-        Endpoint da API de consulta; se o PNCP devolver 404/422 para o
-        período, a coleta de PCA é registrada como vazia, sem quebrar a
-        coleta principal (ver poll_pncp --pca).
+        Sem CNPJ o endpoint global do PNCP frequentemente dá timeout; quando `cnpjs` é
+        informado, consulta cada CNPJ separadamente com tolerância a 204/404/403/timeout.
         """
-        yield from self._paginar(
-            f"{CONSULTA_BASE}/pca",
-            {
-                "dataInicial": _como_data(data_inicial).strftime("%Y%m%d"),
-                "dataFinal": _como_data(data_final).strftime("%Y%m%d"),
-                "uf": uf,
-            },
-        )
+        inicio = _como_data(data_inicial)
+        fim = _como_data(data_final)
+        # /pca/atualizacao trabalha bem em janelas menores
+        while inicio <= fim:
+            janela_fim = min(inicio + timedelta(days=30), fim)
+            alvos = list(cnpjs) if cnpjs else [None]
+            for cnpj in alvos:
+                params = {
+                    "dataInicio": inicio.strftime("%Y%m%d"),
+                    "dataFim": janela_fim.strftime("%Y%m%d"),
+                }
+                if cnpj:
+                    params["cnpj"] = cnpj
+                try:
+                    yield from self._paginar(f"{CONSULTA_BASE}/pca/atualizacao", params)
+                except Exception as exc:  # noqa: BLE001
+                    logger.warning("PNCP PCA falhou (cnpj=%s): %s", cnpj or "*", exc)
+                if cnpj and self.pausa:
+                    time.sleep(min(self.pausa, 0.3))
+            inicio = janela_fim + timedelta(days=1)
 
     # -- checkpoint ---------------------------------------------------------
     @staticmethod
@@ -222,8 +242,19 @@ def _como_data(valor):
 
 
 def _decompor_controle(numero_controle):
-    """'CNPJ-ano-sequencial' -> (cnpj, ano, sequencial)."""
-    partes = str(numero_controle).split("-")
+    """Decompõe numeroControlePNCP em (cnpj, ano, sequencial).
+
+    Aceita tanto o formato real do PNCP ('CNPJ-1-000341/2026' -> ('CNPJ', '2026', '341'))
+    quanto o formato simplificado ('CNPJ-2026-341').
+    """
+    texto = str(numero_controle).strip()
+    if "/" in texto and "-" in texto:
+        parte_esq, ano = texto.rsplit("/", 1)
+        partes = parte_esq.split("-")
+        if len(partes) == 3 and partes[0] and ano.isdigit():
+            seq = str(int(partes[2])) if partes[2].isdigit() else partes[2]
+            return partes[0], ano, seq
+    partes = texto.split("-")
     if len(partes) != 3:
         raise ValueError(f"Número de controle inválido: {numero_controle!r}")
     return partes[0], partes[1], partes[2]

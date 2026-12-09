@@ -1,31 +1,134 @@
-<!DOCTYPE html>
-<html lang="pt-BR">
-<head>
-<meta charset="utf-8">
-<title>{{ contratacao.numero_controle_pncp }} — Radar de Licitações</title>
-<style>body{font-family:system-ui,sans-serif;max-width:960px;margin:2rem auto;padding:0 1rem}table{width:100%;border-collapse:collapse}td,th{border-bottom:1px solid #ddd;padding:.4rem;text-align:left}</style>
-</head>
-<body>
+{% extends "radar/base.html" %}
+
+{% block title %}{{ contratacao.numero_controle_pncp }} — Radar de Licitações{% endblock %}
+
+{% block content %}
 <p><a href="{% url 'contratacao_list' %}">← Voltar à lista</a></p>
+
 <h1>{{ contratacao.numero_controle_pncp }}</h1>
-<p><strong>Modalidade:</strong> {{ contratacao.modalidade_nome }} · <strong>Status:</strong> {{ contratacao.status|default:"—" }}</p>
-<p><strong>Município:</strong> {{ contratacao.municipio|default:"—" }} · <strong>Órgão:</strong> {{ contratacao.orgao|default:"—" }}</p>
-<p><strong>Valor estimado:</strong> {% if contratacao.valor_estimado %}R$ {{ contratacao.valor_estimado }}{% else %}—{% endif %}
-{% if contratacao.valor_suspeito %}⚠️ valor suspeito (ver regra no README){% endif %}</p>
-<p><strong>Publicação:</strong> {{ contratacao.data_publicacao|default:"—" }} · <strong>Abertura:</strong> {{ contratacao.data_abertura|default:"—" }}</p>
-<p><strong>Objeto:</strong> {{ contratacao.objeto }}</p>
-{% if contratacao.link_pncp %}<p><a href="{{ contratacao.link_pncp }}">Abrir no PNCP ↗</a></p>{% endif %}
-<h2>Itens</h2>
+<p>
+  <span class="badge badge-{{ contratacao.score_faixa }}">Score {{ contratacao.score }}/100</span>
+  <span class="badge">{{ contratacao.get_fonte_display }}</span>
+  {% if contratacao.familia_codigo %}
+    <span class="badge badge-roxo">{{ contratacao.familia_codigo }} — {{ contratacao.familia_nome }}</span>
+  {% endif %}
+  {% if contratacao.dentro_teto_dispensa %}
+    <span class="badge badge-verde">Dentro do teto Dispensa (≤ R$ 65.492,11)</span>
+  {% elif contratacao.dentro_teto_me_epp %}
+    <span class="badge badge-verde">Exclusivo ME/EPP (≤ R$ 80 mil)</span>
+  {% endif %}
+  {% if contratacao.orgao and contratacao.orgao.eh_prioritario %}
+    <span class="badge badge-azul">⭐ Órgão estadual prioritário</span>
+  {% endif %}
+</p>
+
+<div class="grid">
+  <div class="card">
+    <h3 style="margin-top:0">Dados da contratação</h3>
+    <p><strong>Modalidade:</strong> {{ contratacao.modalidade_nome }}<br>
+       <strong>Status:</strong> {{ contratacao.status|default:"—" }}</p>
+    <p><strong>Valor estimado:</strong> {% if contratacao.valor_estimado %}R$ {{ contratacao.valor_estimado }}{% else %}—{% endif %}
+       {% if contratacao.valor_suspeito %}<span class="badge badge-vermelho">⚠️ valor suspeito</span>{% endif %}<br>
+       <strong>Valor homologado:</strong> {% if contratacao.valor_homologado %}R$ {{ contratacao.valor_homologado }}{% else %}—{% endif %}</p>
+    <p><strong>Publicação:</strong> {{ contratacao.data_publicacao|date:"d/m/Y"|default:"—" }}<br>
+       <strong>Abertura:</strong> {{ contratacao.data_abertura|date:"d/m/Y H:i"|default:"—" }}<br>
+       <strong>Encerramento:</strong> {{ contratacao.data_encerramento|date:"d/m/Y H:i"|default:"—" }}</p>
+    {% if contratacao.link_pncp %}<p><a href="{{ contratacao.link_pncp }}" target="_blank" rel="noopener">Abrir no PNCP ↗</a></p>{% endif %}
+  </div>
+
+  <div class="card">
+    <h3 style="margin-top:0">Município, Logística &amp; DSO</h3>
+    {% if contratacao.municipio %}
+      <p><strong>Município:</strong> {{ contratacao.municipio.nome }} ({{ contratacao.municipio.codigo_ibge }})<br>
+         <strong>Polo:</strong> {{ contratacao.municipio.polo|default:"—" }} ·
+         <strong>Anel 200km:</strong> {% if contratacao.municipio.no_anel %}Sim{% else %}Não{% endif %}
+         {% if contratacao.municipio.ferry %}(ferry){% endif %}<br>
+         <strong>Distância de Salvador:</strong> {% if contratacao.municipio.distancia_km %}{{ contratacao.municipio.distancia_km }} km{% else %}—{% endif %}</p>
+      <p><strong>DSO mediana:</strong>
+        {% if contratacao.municipio.dso_mediana is not None %}
+          <span class="badge badge-{{ contratacao.municipio.dso_risco }}">{{ contratacao.municipio.dso_mediana }} dias (p90: {{ contratacao.municipio.dso_p90|default:"—" }}d)</span>
+          {% if contratacao.municipio.dso_empenhos %}<br><small>Base: {{ contratacao.municipio.dso_empenhos }} empenhos pareados</small>{% endif %}
+        {% else %}
+          <span class="muted">Sem dados publicados (n&lt;30)</span>
+        {% endif %}
+      </p>
+    {% else %}
+      <p class="muted">Município não identificado no payload.</p>
+    {% endif %}
+    <p><strong>Órgão:</strong> {{ contratacao.orgao|default:"—" }}</p>
+    {% if contratacao.score_detalhes %}
+      <small>Breakdown score: Material {{ contratacao.score_detalhes.material|default:0 }}% ·
+        Ticket {{ contratacao.score_detalhes.ticket|default:0 }}% ·
+        DSO {{ contratacao.score_detalhes.dso|default:0 }}% ·
+        Logística {{ contratacao.score_detalhes.logistica|default:0 }}%</small>
+    {% endif %}
+  </div>
+
+  <div class="card">
+    <h3 style="margin-top:0">Triagem Interna</h3>
+    <form method="post" action="{% url 'atualizar_triagem' contratacao.numero_controle_pncp %}">
+      {% csrf_token %}
+      <p>
+        <label for="id_triagem_status"><strong>Status:</strong></label><br>
+        <select id="id_triagem_status" name="triagem_status" style="width:100%">
+          {% for val, label in triagem_choices %}
+            <option value="{{ val }}" {% if contratacao.triagem_status == val %}selected{% endif %}>{{ label }}</option>
+          {% endfor %}
+        </select>
+      </p>
+      <p>
+        <label for="id_responsavel"><strong>Responsável:</strong></label><br>
+        <select id="id_responsavel" name="responsavel" style="width:100%">
+          <option value="">— Não atribuído —</option>
+          {% for u in usuarios %}
+            <option value="{{ u.id }}" {% if contratacao.responsavel_id == u.id %}selected{% endif %}>{{ u.username }}</option>
+          {% endfor %}
+        </select>
+      </p>
+      <p>
+        <label for="id_observacoes"><strong>Observações:</strong></label><br>
+        <textarea id="id_observacoes" name="observacoes" rows="3" style="width:100%">{{ contratacao.observacoes }}</textarea>
+      </p>
+      <button type="submit" class="primary">Salvar triagem</button>
+    </form>
+  </div>
+</div>
+
+<div class="card">
+  <strong>Objeto:</strong> {{ contratacao.objeto }}
+  {% if contratacao.keywords_casadas %}<br><small>🔑 Palavras-chave casadas: {{ contratacao.keywords_casadas }}</small>{% endif %}
+</div>
+
+<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:.5rem">
+  <h2 style="margin:0">Itens ({{ contratacao.itens.count }})</h2>
+  <form method="post" action="{% url 'buscar_itens_contratacao' contratacao.numero_controle_pncp %}" style="margin:0">
+    {% csrf_token %}
+    <button type="submit" class="primary" id="btn-buscar-itens">Buscar itens no {{ contratacao.get_fonte_display }}</button>
+  </form>
+</div>
 <table>
-  <tr><th>#</th><th>Descrição</th><th>Unidade</th><th>Qtd.</th><th>Valor unit.</th><th>Valor total</th></tr>
+  <tr><th>#</th><th>CATMAT/NCM</th><th>Descrição</th><th>Unidade</th><th>Qtd.</th><th>Valor unit.</th><th>Valor total</th></tr>
   {% for item in contratacao.itens.all %}
-  <tr><td>{{ item.numero_item }}</td><td>{{ item.descricao }}</td><td>{{ item.unidade }}</td><td>{{ item.quantidade|default:"—" }}</td><td>{{ item.valor_unitario|default:"—" }}</td><td>{{ item.valor_total|default:"—" }}</td></tr>
-  {% empty %}<tr><td colspan="6">Itens ainda não coletados para esta contratação.</td></tr>{% endfor %}
+  <tr>
+    <td>{{ item.numero_item }}</td>
+    <td>{{ item.codigo_catmat|default:"—" }}</td>
+    <td>{{ item.descricao }}</td>
+    <td>{{ item.unidade|default:"—" }}</td>
+    <td>{{ item.quantidade|default:"—" }}</td>
+    <td>{{ item.valor_unitario|default:"—" }}</td>
+    <td>{{ item.valor_total|default:"—" }}</td>
+  </tr>
+  {% empty %}
+  <tr><td colspan="7">Itens ainda não coletados para esta contratação. Clique em <strong>Buscar itens</strong> acima.</td></tr>
+  {% endfor %}
 </table>
+
 <h2>Alertas</h2>
 <ul>
-  {% for a in contratacao.alertas.all %}<li>{{ a.canal }} — {% if a.enviado %}enviado em {{ a.enviado_em }}{% else %}pendente{% if a.erro %}: {{ a.erro }}{% endif %}{% endif %}</li>
-  {% empty %}<li>Nenhum alerta gerado.</li>{% endfor %}
+  {% for a in contratacao.alertas.all %}
+    <li><strong>{{ a.get_tipo_display }}</strong> ({{ a.canal }}) — {% if a.enviado %}enviado em {{ a.enviado_em }}{% else %}pendente{% if a.erro %}: {{ a.erro }}{% endif %}{% endif %}</li>
+  {% empty %}
+    <li>Nenhum alerta gerado.</li>
+  {% endfor %}
 </ul>
-</body>
-</html>
+{% endblock %}

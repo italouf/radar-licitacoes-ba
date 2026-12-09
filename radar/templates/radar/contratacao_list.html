@@ -1,69 +1,58 @@
-<!DOCTYPE html>
-<html lang="pt-BR">
-<head>
-<meta charset="utf-8">
+{% extends "radar/base.html" %}
+
+{% block extra_head %}
 {% if atualizacao_em_andamento %}<meta http-equiv="refresh" content="5">{% endif %}
-<title>Radar de Licitações — Bahia</title>
-<style>
-body{font-family:system-ui,sans-serif;max-width:960px;margin:2rem auto;padding:0 1rem}
-table{width:100%;border-collapse:collapse}
-td,th{border-bottom:1px solid #ddd;padding:.4rem;text-align:left}
-form{margin-bottom:1rem}
-input,select,button{padding:.35rem .55rem}
-.toolbar{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:.75rem;margin-bottom:1rem;padding:.75rem;background:#f7f8fa;border:1px solid #e1e4e8;border-radius:6px}
-.toolbar form{margin:0;display:flex;gap:.5rem;align-items:center}
-.status-info{font-size:.9rem;color:#444}
-.msg{padding:.65rem .85rem;border-radius:6px;margin-bottom:1rem;border:1px solid transparent}
-.msg.info{background:#e8f4fd;border-color:#b6dcfe;color:#0c4a6e}
-.msg.success{background:#edf7ed;border-color:#b7dfb9;color:#1e4620}
-.msg.warning{background:#fff8e1;border-color:#ffe082;color:#6d4c00}
-.msg.error{background:#fdecea;border-color:#f5c2c0;color:#611a15}
-</style>
-</head>
-<body>
-<h1>Radar de Licitações — Bahia</h1>
-<p>Contratações do PNCP (UF BA) que passaram pelo radar. Use o admin (<a href="/admin/">/admin/</a>) para gerenciar municípios, órgãos e alertas.</p>
+{% endblock %}
 
-{% if messages %}
-  {% for message in messages %}
-  <div class="msg {{ message.tags }}">{{ message }}</div>
-  {% endfor %}
-{% endif %}
-
+{% block content %}
 {% if atualizacao_em_andamento %}
-  <div class="msg info">Atualização em andamento no PNCP... Esta página recarrega a cada 5 segundos.</div>
+  <div class="msg info">Atualização em andamento no PNCP/TCM... Esta página recarrega a cada 5 segundos.</div>
 {% elif ultima_coleta and ultima_coleta.erros %}
-  <div class="msg warning">Última coleta registrou avisos/erros: {{ ultima_coleta.erros|truncatechars:180 }}</div>
+  <div class="msg warning">Última coleta ({{ ultima_coleta.fonte|upper }}) registrou avisos/erros: {{ ultima_coleta.erros|truncatechars:180 }}</div>
 {% endif %}
 
 <div class="toolbar">
   <div class="status-info">
-    <strong>{{ total_contratacoes }}</strong> contratação(ões) encontrada(s)
+    <strong>{{ total_contratacoes }}</strong> contratação(ões) filtrada(s)
+    · <span class="badge badge-azul">{{ total_relevantes }} relevantes (keywords)</span>
     {% if ultima_coleta %}
-      · Última atualização: {{ ultima_coleta.inicio|date:"d/m/Y H:i" }}
-      ({{ ultima_coleta.registros_recebidos }} recebidos, {{ ultima_coleta.registros_novos }} novos, {{ ultima_coleta.alertas_criados }} alertas)
+      <br><small>Última coleta ({{ ultima_coleta.fonte|upper }}): {{ ultima_coleta.inicio|date:"d/m/Y H:i" }}
+      ({{ ultima_coleta.registros_recebidos }} recebidos, {{ ultima_coleta.registros_novos }} novos, {{ ultima_coleta.alertas_criados }} alertas)</small>
     {% endif %}
   </div>
-  <form method="post" action="{% url 'atualizar_base' %}" onsubmit="const b=this.querySelector('button');b.disabled=true;b.textContent='Iniciando...';">
-    {% csrf_token %}
-    <label for="dias-coleta">Janela:</label>
-    <select id="dias-coleta" name="dias" {% if atualizacao_em_andamento %}disabled{% endif %}>
-      <option value="1">Último 1 dia</option>
-      <option value="7" selected>Últimos 7 dias</option>
-      <option value="15">Últimos 15 dias</option>
-      <option value="30">Últimos 30 dias</option>
-    </select>
-    <button type="submit" id="btn-atualizar-base" {% if atualizacao_em_andamento %}disabled{% endif %}>
-      {% if atualizacao_em_andamento %}Atualizando PNCP...{% else %}Atualizar base{% endif %}
-    </button>
-  </form>
+  <div style="display:flex;flex-wrap:wrap;gap:.5rem;align-items:center">
+    <form method="post" action="{% url 'atualizar_base' %}" onsubmit="const b=this.querySelector('button');b.disabled=true;b.textContent='Iniciando...';">
+      {% csrf_token %}
+      <label for="dias-coleta"><small>PNCP:</small></label>
+      <select id="dias-coleta" name="dias" {% if atualizacao_em_andamento %}disabled{% endif %}>
+        <option value="1">1 dia</option>
+        <option value="7" selected>7 dias</option>
+        <option value="15">15 dias</option>
+        <option value="30">30 dias</option>
+      </select>
+      <button type="submit" class="primary" id="btn-atualizar-base" {% if atualizacao_em_andamento %}disabled{% endif %}>
+        {% if atualizacao_em_andamento %}Atualizando PNCP...{% else %}Atualizar base{% endif %}
+      </button>
+    </form>
+    <form method="post" action="{% url 'atualizar_tcm' %}" onsubmit="const b=this.querySelector('button');b.disabled=true;b.textContent='Iniciando...';">
+      {% csrf_token %}
+      <input type="hidden" name="escopo" value="sem_pncp">
+      <button type="submit" id="btn-atualizar-tcm" {% if atualizacao_em_andamento %}disabled{% endif %} title="Coleta Ipecaetá, Lamarão e Saubara no TCM-BA">
+        Coletar TCM-BA
+      </button>
+    </form>
+  </div>
 </div>
 
-<form method="get">
-  <input type="text" name="q" placeholder="Buscar no objeto ou nº de controle" value="{{ filtros.q }}" size="40">
+<form method="get" class="filters">
+  <input type="text" name="q" placeholder="Objeto, nº controle, órgão ou keyword" value="{{ filtros.q }}" size="32">
   <select name="municipio">
     <option value="">Todos os municípios</option>
     {% for m in municipios %}<option value="{{ m.id }}" {% if filtros.municipio == m.id|stringformat:"s" %}selected{% endif %}>{{ m.nome }}</option>{% endfor %}
+  </select>
+  <select name="polo">
+    <option value="">Todos os polos</option>
+    {% for p in polos %}<option value="{{ p }}" {% if filtros.polo == p %}selected{% endif %}>{{ p }}</option>{% endfor %}
   </select>
   <select name="modalidade">
     <option value="">Todas as modalidades</option>
@@ -73,22 +62,89 @@ input,select,button{padding:.35rem .55rem}
     <option value="">Todas as famílias</option>
     {% for codigo, info in familias.items %}<option value="{{ codigo }}" {% if filtros.familia == codigo %}selected{% endif %}>{{ codigo }} — {{ info.nome }}</option>{% endfor %}
   </select>
-  <button type="submit">Filtrar</button>
+  <select name="triagem">
+    <option value="">Triagem (todas)</option>
+    <option value="pendentes" {% if filtros.triagem == "pendentes" %}selected{% endif %}>Pendentes (Nova / Em análise)</option>
+    {% for val, label in triagem_choices %}<option value="{{ val }}" {% if filtros.triagem == val %}selected{% endif %}>{{ label }}</option>{% endfor %}
+  </select>
+  <select name="fonte">
+    <option value="">Fonte (todas)</option>
+    <option value="pncp" {% if filtros.fonte == "pncp" %}selected{% endif %}>PNCP</option>
+    <option value="tcm" {% if filtros.fonte == "tcm" %}selected{% endif %}>TCM-BA</option>
+  </select>
+  <select name="ordem">
+    <option value="score" {% if filtros.ordem == "score" %}selected{% endif %}>Ordenar: Maior Score</option>
+    <option value="abertura" {% if filtros.ordem == "abertura" %}selected{% endif %}>Ordenar: Abertura próxima</option>
+    <option value="recentes" {% if filtros.ordem == "recentes" %}selected{% endif %}>Ordenar: Mais recentes</option>
+  </select>
+  <div style="flex-basis:100%;height:0"></div>
+  <label class="chk"><input type="checkbox" name="relevante" value="1" {% if filtros.relevante %}checked{% endif %}> Somente relevantes</label>
+  <label class="chk"><input type="checkbox" name="no_anel" value="1" {% if filtros.no_anel %}checked{% endif %}> No anel (75 mun.)</label>
+  <label class="chk"><input type="checkbox" name="prioritario" value="1" {% if filtros.prioritario %}checked{% endif %}> Órgãos estaduais prioritários</label>
+  <label class="chk"><input type="checkbox" name="ate_teto" value="1" {% if filtros.ate_teto %}checked{% endif %}> Até teto dispensa (≤ R$ 65,4 mil)</label>
+  <label class="chk"><input type="checkbox" name="abertas" value="1" {% if filtros.abertas %}checked{% endif %}> Em aberto / futura</label>
+  <button type="submit" class="primary">Filtrar</button>
+  <a href="{% url 'contratacao_list' %}" style="font-size:.88rem">Limpar</a>
 </form>
+
 <table>
-  <tr><th>Nº de controle</th><th>Município / Órgão</th><th>Modalidade</th><th>Objeto</th><th>Valor estimado</th><th>Publicação</th></tr>
+  <tr>
+    <th>Score / Família</th>
+    <th>Nº / Triagem</th>
+    <th>Município / Órgão / DSO</th>
+    <th>Modalidade / Objeto</th>
+    <th>Valor estimado</th>
+    <th>Datas</th>
+  </tr>
   {% for c in contratacoes %}
   <tr>
-    <td><a href="{% url 'contratacao_detail' c.numero_controle_pncp %}">{{ c.numero_controle_pncp }}</a></td>
-    <td>{{ c.municipio|default:"—" }}<br><small>{{ c.orgao|default:"" }}</small></td>
-    <td>{{ c.modalidade_nome }}</td>
-    <td>{{ c.objeto|truncatechars:120 }}</td>
-    <td>{% if c.valor_estimado %}R$ {{ c.valor_estimado }}{% else %}—{% endif %}</td>
-    <td>{{ c.data_publicacao|default:"—" }}</td>
+    <td>
+      <span class="badge badge-{{ c.score_faixa }}">{{ c.score }}</span>
+      {% if c.familia_codigo %}
+        <br><span class="badge badge-roxo" title="{{ c.familia_nome }}">{{ c.familia_codigo }}</span>
+      {% endif %}
+    </td>
+    <td>
+      <a href="{% url 'contratacao_detail' c.numero_controle_pncp %}">{{ c.numero_controle_pncp }}</a>
+      <br>
+      <span class="badge">{{ c.get_fonte_display }}</span>
+      <span class="badge badge-azul">{{ c.get_triagem_status_display }}</span>
+      {% if c.responsavel %}<br><small>@{{ c.responsavel.username }}</small>{% endif %}
+    </td>
+    <td>
+      {% if c.municipio %}
+        <strong>{{ c.municipio.nome }}</strong>
+        {% if c.municipio.polo %}<br><small>{{ c.municipio.polo }}{% if c.municipio.distancia_km %} · {{ c.municipio.distancia_km }} km{% endif %}{% if c.municipio.ferry %} · ferry{% endif %}</small>{% endif %}
+        {% if c.municipio.dso_mediana is not None %}
+          <br><span class="badge badge-{{ c.municipio.dso_risco }}" title="DSO mediana do município">DSO {{ c.municipio.dso_mediana }}d</span>
+        {% endif %}
+      {% else %}
+        —
+      {% endif %}
+      {% if c.orgao %}
+        <br><small>{% if c.orgao.eh_prioritario %}⭐ {% endif %}{{ c.orgao.nome|truncatechars:60 }}</small>
+      {% endif %}
+    </td>
+    <td>
+      <strong>{{ c.modalidade_nome }}</strong>
+      {% if c.dentro_teto_dispensa %}<span class="badge badge-verde">Teto Dispensa</span>
+      {% elif c.dentro_teto_me_epp %}<span class="badge badge-verde">ME/EPP ≤ 80k</span>{% endif %}
+      {% if c.status %}<br><small>{{ c.status }}</small>{% endif %}
+      <br>{{ c.objeto|truncatechars:140 }}
+      {% if c.keywords_casadas %}<br><small>🔑 {{ c.keywords_casadas }}</small>{% endif %}
+    </td>
+    <td>
+      {% if c.valor_estimado %}R$ {{ c.valor_estimado }}{% else %}—{% endif %}
+      {% if c.valor_suspeito %}<br><span class="badge badge-vermelho">valor suspeito</span>{% endif %}
+      {% if c.valor_homologado %}<br><small>Homol.: R$ {{ c.valor_homologado }}</small>{% endif %}
+    </td>
+    <td>
+      <small>Pub.: {{ c.data_publicacao|date:"d/m/Y"|default:"—" }}</small>
+      {% if c.data_abertura %}<br><small>Abr.: {{ c.data_abertura|date:"d/m/Y H:i" }}</small>{% endif %}
+    </td>
   </tr>
   {% empty %}
-  <tr><td colspan="6">Nenhuma contratação ainda. Clique em <strong>Atualizar base</strong> ou rode <code>python manage.py poll_pncp --dias 7</code>.</td></tr>
+  <tr><td colspan="6">Nenhuma contratação encontrada. Clique em <strong>Atualizar base</strong> ou rode <code>python manage.py poll_pncp --dias 7</code>.</td></tr>
   {% endfor %}
 </table>
-</body>
-</html>
+{% endblock %}

@@ -9,8 +9,9 @@ Uso:
 - Órgãos: os 45 órgãos estaduais das 3 famílias prioritárias, extraídos
   de italouf/nicho-bahia:orgaos_alvo.csv (top 15 por família, por valor).
   O CSV original não traz CNPJ — o campo fica vazio até o cruzamento com
-  o PNCP (o poll_pncp preenche o CNPJ quando o órgão aparece lá).
+  o PNCP (o poll_pncp / reprocessar_base vincula o CNPJ quando o órgão aparece lá).
 """
+import csv
 from pathlib import Path
 
 from django.core.management.base import BaseCommand
@@ -35,8 +36,6 @@ class Command(BaseCommand):
             )
         self.stdout.write(f"Municípios-polo: {len(MUNICIPIOS_SEED)} carregados.")
 
-        import csv
-
         caminho = (
             Path(__file__).resolve().parent.parent.parent
             / "fixtures"
@@ -53,6 +52,8 @@ class Command(BaseCommand):
                         "nome": row["ug_fiplan"].strip(),
                         "secretaria": row["secretaria"].strip(),
                         "esfera": "estadual",
+                        "prioritario": True,
+                        "familias_alvo": familia,
                     },
                 )
                 criados += int(criado)

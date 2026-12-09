@@ -1,15 +1,17 @@
-"""Teste da listagem, detalhe, atualização manual e admin (smoke tests de views + filtros)."""
+"""Testes das views, filtros avançados, itens sob demanda, triagem, PCA, DSO e admin."""
+from decimal import Decimal
 from unittest.mock import patch
 
 from django.contrib.auth import get_user_model
 from django.test import TestCase
 from django.urls import reverse
+from django.utils import timezone
 
 from radar import views
-from radar.models import ColetaLog, Contratacao, Municipio, Orgao
+from radar.models import Contratacao, ItemContratacao, Municipio, Orgao, PCAItem
 
 
-class TestListagem(TestCase):
+class TestListagemEFiltros(TestCase):
     def test_lista_vazia_responde_200_e_mostra_botao_atualizar(self):
         resp = self.client.get(reverse("contratacao_list"))
         self.assertEqual(resp.status_code, 200)
@@ -28,6 +30,51 @@ class TestListagem(TestCase):
         self.assertContains(resp, "A-1")
         self.assertNotContains(resp, "B-1")
 
+    def test_filtros_relevante_anel_prioritario_teto_e_triagem(self):
+        mun_anel = Municipio.objects.create(
+            codigo_ibge="2927408", nome="Salvador", polo="RMS", no_anel=True
+        )
+        org_prio = Orgao.objects.create(
+            nome="UNEB", cnpj="14485841000140", prioritario=True, familia_codigo="75.10"
+        )
+        Contratacao.objects.create(
+            numero_controle_pncp="ALVO-1",
+            modalidade_codigo=8,
+            objeto="Aquisição de café",
+            municipio=mun_anel,
+            orgao=org_prio,
+            valor_estimado=Decimal("30000.00"),
+            relevante=True,
+            familia_codigo="89.55",
+            score=Decimal("88.5"),
+            data_abertura=timezone.now() + timezone.timedelta(days=2),
+            status="Divulgada no PNCP",
+        )
+        Contratacao.objects.create(
+            numero_controle_pncp="DESC-2",
+            modalidade_codigo=6,
+            objeto="Pavimentação asfáltica",
+            valor_estimado=Decimal("500000.00"),
+            relevante=False,
+            triagem_status="descartada",
+            status="Homologada",
+        )
+        resp = self.client.get(
+            reverse("contratacao_list"),
+            {
+                "relevante": "1",
+                "no_anel": "1",
+                "prioritario": "1",
+                "ate_teto": "1",
+                "abertas": "1",
+                "triagem": "pendentes",
+                "polo": "RMS",
+            },
+        )
+        self.assertEqual(resp.status_code, 200)
+        self.assertContains(resp, "ALVO-1")
+        self.assertNotContains(resp, "DESC-2")
+
     def test_detalhe_com_barra_no_numero_controle(self):
         c = Contratacao.objects.create(
             numero_controle_pncp="13646740000141-1-000069/2026",
@@ -43,6 +90,77 @@ class TestListagem(TestCase):
         )
         self.assertEqual(detail_resp.status_code, 200)
         self.assertContains(detail_resp, c.objeto)
+
+
+class TestAcoesDetalheEPages(TestCase):
+    def test_buscar_itens_sob_demanda(self):
+        c = Contratacao.objects.create(
+            numero_controle_pncp="13646740000141-1-000069/2026",
+            modalidade_codigo=6,
+            objeto="aquisição de água",
+        )
+
+        def fake_coletar(obj):
+            ItemContratacao.objects.create(
+                contratacao=obj, numero_item=1, descricao="Água mineral 20L"
+            )
+            return 1
+
+        with patch("radar.views.coletar_itens_contratacao", side_effect=fake_coletar):
+            resp = self.client.post(
+                reverse("buscar_itens_contratacao", args=[c.numero_controle_pncp]),
+                follow=True,
+            )
+        self.assertEqual(resp.status_code, 200)
+        self.assertContains(resp, "1 item(ns) carregado(s)")
+        self.assertContains(resp, "Água mineral 20L")
+
+    def test_atualizar_triagem(self):
+        User = get_user_model()
+        socio = User.objects.create_user("socio", password="x")
+        c = Contratacao.objects.create(
+            numero_controle_pncp="13646740000141-1-000070/2026",
+            modalidade_codigo=8,
+            objeto="aquisição de papel A4",
+        )
+        resp = self.client.post(
+            reverse("atualizar_triagem", args=[c.numero_controle_pncp]),
+            {
+                "triagem_status": "participar",
+                "responsavel": str(socio.id),
+                "observacoes": "Margem estimada 18%",
+            },
+            follow=True,
+        )
+        self.assertEqual(resp.status_code, 200)
+        c.refresh_from_db()
+        self.assertEqual(c.triagem_status, "participar")
+        self.assertEqual(c.responsavel_id, socio.id)
+        self.assertEqual(c.observacoes, "Margem estimada 18%")
+
+    def test_pca_list_e_municipios_list_respondem_200(self):
+        Municipio.objects.create(
+            codigo_ibge="2927408",
+            nome="Salvador",
+            polo="RMS",
+            no_anel=True,
+            dso_mediana=Decimal("5.0"),
+        )
+        PCAItem.objects.create(
+            chave_item="PCA-1:1",
+            ano=2026,
+            orgao_nome="SEC-BA",
+            descricao="Café torrado",
+            relevante=True,
+            familia_codigo="89.55",
+        )
+        resp_pca = self.client.get(reverse("pca_list"), {"relevante": "1"})
+        self.assertEqual(resp_pca.status_code, 200)
+        self.assertContains(resp_pca, "Café torrado")
+
+        resp_mun = self.client.get(reverse("municipios_list"), {"risco": "baixo"})
+        self.assertEqual(resp_mun.status_code, 200)
+        self.assertContains(resp_mun, "Salvador")
 
 
 class TestAtualizarBase(TestCase):
@@ -90,6 +208,8 @@ class TestAdmin(TestCase):
             "/admin/radar/municipio/",
             "/admin/radar/orgao/",
             "/admin/radar/contratacao/",
+            "/admin/radar/pcaitem/",
+            "/admin/radar/alerta/",
         ):
             with self.subTest(url=url):
                 resp = self.client.get(url)

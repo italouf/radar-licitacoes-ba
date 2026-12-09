@@ -4,13 +4,10 @@ Uso:
     python manage.py poll_pncp --dias 7
     python manage.py poll_pncp --de 2026-12-01 --ate 2026-12-09 --modalidade 6 --modalidade 8
     python manage.py poll_pncp --dias 30 --pca        # inclui o PCA do mês
+    python manage.py poll_pncp --dias 7 --itens       # coleta itens das relevantes
     python manage.py poll_pncp --dias 7 --dry-run     # só conta, não salva
     python manage.py poll_pncp --dias 7 --sem-alerta  # coleta sem notificar
     python manage.py poll_pncp --dias 7 --reiniciar   # ignora checkpoint anterior
-
-Padrão (mesmo do pncp-cli): coleta por modalidade × janela, com checkpoint
-em JSON para retomar de onde parou, e dedupe por numeroControlePNCP na
-carga (a retomada é at-least-once por página — reemissão não duplica).
 """
 from datetime import date
 
@@ -37,6 +34,8 @@ class Command(BaseCommand):
                             help="termo que descarta o registro (repetível)")
         parser.add_argument("--pca", action="store_true",
                             help="também coleta o PCA do período (demanda futura)")
+        parser.add_argument("--itens", action="store_true",
+                            help="busca itens no PNCP para contratações novas e relevantes")
         parser.add_argument("--checkpoint", default="checkpoint.json",
                             help="arquivo de checkpoint para retomar a coleta")
         parser.add_argument("--reiniciar", action="store_true",
@@ -56,6 +55,7 @@ class Command(BaseCommand):
             incluir=options["incluir"],
             excluir=options["excluir"],
             pca=options["pca"],
+            coletar_itens=options["itens"],
             checkpoint_path=options["checkpoint"],
             dry_run=options["dry_run"],
             sem_alerta=options["sem_alerta"],
