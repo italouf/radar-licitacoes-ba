@@ -8,17 +8,21 @@ Colunas: `familia_key;familia_catalogo;ug_key;ug_fiplan;secretaria;afms;valor_re
 O CSV original **não traz CNPJ** — o campo fica vazio no `seed` e é
 preenchido pelo `poll_pncp` quando o órgão aparece numa contratação do PNCP.
 
-## Lista dos 75 municípios do anel — PENDENTE
+## Lista dos 75 municípios do anel — EXPORTADA DE `dim_municipio_alvo`
 A lista exata dos 75 municípios **não está** no `config.yaml` do
-nicho-municipal: ela é derivada via IBGE + OSRM e vive no parquet
-`20_conformed/dim_municipio_ba.parquet`, que não está versionado no GitHub.
-O `seed` carrega só os 6 códigos IBGE verificados no config.yaml
-(Salvador, Feira de Santana, Santo Antônio de Jesus, Alagoinhas,
-Itaparica e Vera Cruz — as duas últimas com ferry pendente, fora do anel).
+`nicho-municipal`: ela é derivada via IBGE + OSRM (`src/intel_municipios/stages/dims.py`)
+e vive em `20_conformed/dim_municipio_alvo.parquet` / `exports/dim_municipio_alvo.csv`
+(138 candidatos no pré-filtro geodésico: **75** com `no_anel=True` até 200 km
+rodoviários, **2** ilhas com `ferry_flag=True` e `no_anel=False` — Itaparica e
+Vera Cruz — e **61** candidatos com `no_anel=False` fora do raio/na borda).
+Já `dim_municipio.parquet` / `dim_municipio_ba.parquet` trazem o universo de
+417 municípios da BA sem a classificação do anel.
 
-Para importar a lista completa, exporte o parquet para CSV com as colunas
-`codigo_ibge;nome;polo;no_anel;ferry;distancia_km` e rode:
+O `seed` carrega apenas os 4 municípios-polo mais as 2 ilhas de ferry
+(ver `radar/constants.py`). Para carregar os 138 candidatos completos a partir
+do `nicho-municipal`, exporte para `data/municipios_anel.csv` (ignorado no Git)
+com as colunas `codigo_ibge;nome;polo;no_anel;ferry;distancia_km` e rode:
 
 ```bash
-python manage.py load_municipios --csv data/municipios_anel.csv
+python manage.py load_municipios --csv data/municipios_anel.csv --limpar-anel
 ```

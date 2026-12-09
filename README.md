@@ -36,6 +36,7 @@ cp .env.example .env
 # 3. Banco + base inicial
 python manage.py migrate
 python manage.py seed          # 6 municípios-polo + 45 órgãos-alvo
+python manage.py load_municipios --csv data/municipios_anel.csv  # 138 candidatos (75 no anel)
 
 # 4. Coleta (últimos 7 dias, pregão eletrônico + dispensa + credenciamento + inexigibilidade)
 python manage.py poll_pncp --dias 7
@@ -92,7 +93,7 @@ radar/
   management/commands/
     poll_pncp.py        # coleta + PCA + alertas
     seed.py             # base inicial (municípios-polo + órgãos-alvo)
-    load_municipios.py  # importa a lista completa dos 75 municípios
+    load_municipios.py  # importa os 138 candidatos (75 no anel) via CSV
   fixtures/
     orgaos_alvo_prioritarios.csv   # 45 órgãos (nicho-bahia)
   templates/radar/      # lista com filtros + detalhe da contratação
@@ -107,9 +108,11 @@ python manage.py test
 
 ## Pendências (não inventadas — ver `radar/fixtures/README.md`)
 
-- **Lista exata dos 75 municípios do anel:** não está no `config.yaml` do
-  nicho-municipal; exportar do parquet `dim_municipio` e importar com
-  `load_municipios --csv`.
+- **Lista exata dos 75 municípios do anel (atendida localmente):** extraída de
+  `dim_municipio_alvo.parquet` / `exports/dim_municipio_alvo.csv` do
+  `nicho-municipal` (138 candidatos: 75 com `no_anel=True` e 63 com
+  `no_anel=False`, incluindo as 2 ilhas de ferry) para `data/municipios_anel.csv`
+  e importada via `load_municipios --csv`.
 - **Token do Telegram:** criar o bot no @BotFather e preencher
   `TELEGRAM_BOT_TOKEN` e `TELEGRAM_CHAT_ID` no `.env`.
 - **CNPJs dos órgãos estaduais:** o CSV de origem não traz CNPJ; o

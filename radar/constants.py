@@ -74,17 +74,17 @@ EXCLUIR_KEYWORDS = [
 # Teto de dispensa (Lei 14.133/2021, art. 75, II; Decreto 12.807/2025).
 TETO_DISPENSA = 65492.11
 
-# Municípios-polo verificados no config.yaml do nicho-municipal (código IBGE).
-# A lista completa dos 75 municípios do anel NÃO está no config.yaml: ela é
-# derivada via IBGE + OSRM e vive no parquet dim_municipio do nicho-municipal,
-# que não está versionado no GitHub. Use `load_municipios --csv` para importar
-# a lista completa (ver radar/fixtures/README.md).
+# Municípios-polo e ilhas de referência (código IBGE oficial).
+# A lista completa dos 75 municípios do anel (e dos 63 candidatos >200 km /
+# ferry) é derivada via IBGE + OSRM em dim_municipio_alvo.parquet /
+# exports/dim_municipio_alvo.csv do nicho-municipal. Use `load_municipios --csv`
+# para importar a lista completa (ver radar/fixtures/README.md).
 MUNICIPIOS_SEED = [
     {"codigo_ibge": "2927408", "nome": "Salvador", "polo": "RMS", "no_anel": True},
     {"codigo_ibge": "2910800", "nome": "Feira de Santana", "polo": "Hub Feira", "no_anel": True},
-    {"codigo_ibge": "2928604", "nome": "Santo Antônio de Jesus", "polo": "Recôncavo", "no_anel": True},
+    {"codigo_ibge": "2928703", "nome": "Santo Antônio de Jesus", "polo": "Recôncavo", "no_anel": True},
     {"codigo_ibge": "2900702", "nome": "Alagoinhas", "polo": "Litoral Norte / Agreste", "no_anel": True},
     # Ilhas: decisão de ferry pendente (sócio 3) — fora do anel estrito por ora.
-    {"codigo_ibge": "2916104", "nome": "Itaparica", "polo": "RMS", "no_anel": False, "ferry": True},
-    {"codigo_ibge": "2933208", "nome": "Vera Cruz", "polo": "RMS", "no_anel": False, "ferry": True},
+    {"codigo_ibge": "2916104", "nome": "Itaparica", "polo": "Recôncavo", "no_anel": False, "ferry": True},
+    {"codigo_ibge": "2933208", "nome": "Vera Cruz", "polo": "Recôncavo", "no_anel": False, "ferry": True},
 ]

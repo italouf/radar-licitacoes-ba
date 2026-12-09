@@ -1,12 +1,14 @@
-"""Importa municípios de um CSV (codigo_ibge;nome;polo;no_anel;ferry).
+"""Importa municípios de um CSV (codigo_ibge;nome;polo;no_anel;ferry;distancia_km).
 
 Uso:
     python manage.py load_municipios --csv data/municipios_anel.csv
 
-A lista completa dos 75 municípios do anel NÃO está no config.yaml do
-nicho-municipal (ela é derivada via IBGE + OSRM). Exporte-a do parquet
-dim_municipio do nicho-municipal para um CSV com essas colunas e importe
-aqui. O comando é idempotente (update_or_create por codigo_ibge).
+A lista completa dos 75 municípios do anel (e dos demais candidatos do
+perímetro) NÃO está no config.yaml do nicho-municipal: ela é derivada via
+IBGE + OSRM e vive em `20_conformed/dim_municipio_alvo.parquet` /
+`exports/dim_municipio_alvo.csv` (138 candidatos: 75 no anel + 63 fora do
+anel, incluindo os 2 de ferry). Exporte para um CSV com essas colunas e
+importe aqui. O comando é idempotente (update_or_create por codigo_ibge).
 """
 import csv
 
