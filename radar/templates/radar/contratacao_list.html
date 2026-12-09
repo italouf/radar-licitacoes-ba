@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<title>Radar de Licitações — Bahia</title>
+<style>body{font-family:system-ui,sans-serif;max-width:960px;margin:2rem auto;padding:0 1rem}table{width:100%;border-collapse:collapse}td,th{border-bottom:1px solid #ddd;padding:.4rem;text-align:left}form{margin-bottom:1rem}input,select{padding:.3rem}</style>
+</head>
+<body>
+<h1>Radar de Licitações — Bahia</h1>
+<p>Contratações do PNCP (UF BA) que passaram pelo radar. Use o admin (<a href="/admin/">/admin/</a>) para gerenciar municípios, órgãos e alertas.</p>
+<form method="get">
+  <input type="text" name="q" placeholder="Buscar no objeto ou nº de controle" value="{{ filtros.q }}" size="40">
+  <select name="municipio">
+    <option value="">Todos os municípios</option>
+    {% for m in municipios %}<option value="{{ m.id }}" {% if filtros.municipio == m.id|stringformat:"s" %}selected{% endif %}>{{ m.nome }}</option>{% endfor %}
+  </select>
+  <select name="modalidade">
+    <option value="">Todas as modalidades</option>
+    {% for codigo, nome in modalidades.items %}<option value="{{ codigo }}" {% if filtros.modalidade == codigo|stringformat:"s" %}selected{% endif %}>{{ nome }}</option>{% endfor %}
+  </select>
+  <select name="familia">
+    <option value="">Todas as famílias</option>
+    {% for codigo, info in familias.items %}<option value="{{ codigo }}" {% if filtros.familia == codigo %}selected{% endif %}>{{ codigo }} — {{ info.nome }}</option>{% endfor %}
+  </select>
+  <button type="submit">Filtrar</button>
+</form>
+<table>
+  <tr><th>Nº de controle</th><th>Município / Órgão</th><th>Modalidade</th><th>Objeto</th><th>Valor estimado</th><th>Publicação</th></tr>
+  {% for c in contratacoes %}
+  <tr>
+    <td><a href="{% url 'contratacao_detail' c.numero_controle_pncp %}">{{ c.numero_controle_pncp }}</a></td>
+    <td>{{ c.municipio|default:"—" }}<br><small>{{ c.orgao|default:"" }}</small></td>
+    <td>{{ c.modalidade_nome }}</td>
+    <td>{{ c.objeto|truncatechars:120 }}</td>
+    <td>{% if c.valor_estimado %}R$ {{ c.valor_estimado }}{% else %}—{% endif %}</td>
+    <td>{{ c.data_publicacao|default:"—" }}</td>
+  </tr>
+  {% empty %}
+  <tr><td colspan="6">Nenhuma contratação ainda. Rode <code>python manage.py poll_pncp --dias 7</code>.</td></tr>
+  {% endfor %}
+</table>
+</body>
+</html>

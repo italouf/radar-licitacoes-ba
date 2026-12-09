@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<title>{{ contratacao.numero_controle_pncp }} — Radar de Licitações</title>
+<style>body{font-family:system-ui,sans-serif;max-width:960px;margin:2rem auto;padding:0 1rem}table{width:100%;border-collapse:collapse}td,th{border-bottom:1px solid #ddd;padding:.4rem;text-align:left}</style>
+</head>
+<body>
+<p><a href="{% url 'contratacao_list' %}">← Voltar à lista</a></p>
+<h1>{{ contratacao.numero_controle_pncp }}</h1>
+<p><strong>Modalidade:</strong> {{ contratacao.modalidade_nome }} · <strong>Status:</strong> {{ contratacao.status|default:"—" }}</p>
+<p><strong>Município:</strong> {{ contratacao.municipio|default:"—" }} · <strong>Órgão:</strong> {{ contratacao.orgao|default:"—" }}</p>
+<p><strong>Valor estimado:</strong> {% if contratacao.valor_estimado %}R$ {{ contratacao.valor_estimado }}{% else %}—{% endif %}
+{% if contratacao.valor_suspeito %}⚠️ valor suspeito (ver regra no README){% endif %}</p>
+<p><strong>Publicação:</strong> {{ contratacao.data_publicacao|default:"—" }} · <strong>Abertura:</strong> {{ contratacao.data_abertura|default:"—" }}</p>
+<p><strong>Objeto:</strong> {{ contratacao.objeto }}</p>
+{% if contratacao.link_pncp %}<p><a href="{{ contratacao.link_pncp }}">Abrir no PNCP ↗</a></p>{% endif %}
+<h2>Itens</h2>
+<table>
+  <tr><th>#</th><th>Descrição</th><th>Unidade</th><th>Qtd.</th><th>Valor unit.</th><th>Valor total</th></tr>
+  {% for item in contratacao.itens.all %}
+  <tr><td>{{ item.numero_item }}</td><td>{{ item.descricao }}</td><td>{{ item.unidade }}</td><td>{{ item.quantidade|default:"—" }}</td><td>{{ item.valor_unitario|default:"—" }}</td><td>{{ item.valor_total|default:"—" }}</td></tr>
+  {% empty %}<tr><td colspan="6">Itens ainda não coletados para esta contratação.</td></tr>{% endfor %}
+</table>
+<h2>Alertas</h2>
+<ul>
+  {% for a in contratacao.alertas.all %}<li>{{ a.canal }} — {% if a.enviado %}enviado em {{ a.enviado_em }}{% else %}pendente{% if a.erro %}: {{ a.erro }}{% endif %}{% endif %}</li>
+  {% empty %}<li>Nenhum alerta gerado.</li>{% endfor %}
+</ul>
+</body>
+</html>
