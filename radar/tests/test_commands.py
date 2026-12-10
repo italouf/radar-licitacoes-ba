@@ -4,7 +4,7 @@ import tempfile
 from datetime import timedelta
 from decimal import Decimal
 from pathlib import Path
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 from django.core.management import call_command
 from django.test import TestCase
@@ -156,6 +156,33 @@ class TestColetarPNCPCheckpointEItensEPCA(TestCase):
         self.assertTrue(item.relevante)
         self.assertEqual(item.familia_codigo, "75.10")
 
+    def test_pca_falha_nao_derruba_coleta_principal(self):
+        from requests.exceptions import HTTPError
+
+        client = Mock()
+        client.iter_contratacoes.return_value = iter([
+            {
+                "numeroControlePNCP": "12345678000199-1-000002/2026",
+                "objetoCompra": "Aquisição de café torrado",
+                "codigoModalidadeContratacao": 6,
+            }
+        ])
+        client.iter_pca.side_effect = HTTPError(
+            "403 Client Error: Forbidden for url: /api/consulta/v1/pca/atualizacao"
+        )
+        _, resumo = coletar_pncp(
+            dias=1,
+            modalidades=[6],
+            pca=True,
+            sem_alerta=True,
+            client=client,
+            checkpoint_path=None,
+        )
+        self.assertEqual(resumo["novos"], 1)
+        self.assertEqual(resumo["pca_criados"], 0)
+        log = ColetaLog.objects.first()
+        self.assertIn("PCA indisponível", log.erros)
+
 
 class TestPollTCMeResumoDiario(TestCase):
     def test_poll_tcm_salva_contratacao_e_log(self):
@@ -188,6 +215,19 @@ class TestPollTCMeResumoDiario(TestCase):
         c = Contratacao.objects.get(fonte="tcm")
         self.assertEqual(c.familia_codigo, "89.55")
         self.assertTrue(c.relevante)
+
+    def test_poll_tcm_comando_nao_derruba_no_resumo(self):
+        resumo = {
+            "municipios": 1,
+            "recebidos": 5,
+            "novos": 2,
+            "alertas": 1,
+            "ignorados": 0,
+        }
+        with patch("radar.management.commands.poll_tcm.coletar_tcm") as mock_coletar:
+            mock_coletar.return_value = (Mock(), resumo)
+            call_command("poll_tcm")
+        mock_coletar.assert_called_once()
 
     def test_resumo_diario_envia_lembrete_d0_e_d1_sem_duplicar(self):
         agora = timezone.now()
