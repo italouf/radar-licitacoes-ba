@@ -3,8 +3,13 @@
 Uso:
     python manage.py import_dso
     python manage.py import_dso --csv data/ranking_pagadores.csv --recalcular
+
+Sem --csv, procura o arquivo nos locais de CANDIDATOS_PADRAO, nesta ordem:
+data/ranking_pagadores.csv, radar/fixtures/ranking_pagadores.csv e o caminho
+da variável de ambiente DSO_CSV (ex.: DSO_CSV=../nicho-municipal/exports/ranking_pagadores.csv).
 """
 import csv
+import os
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
 
@@ -17,8 +22,9 @@ from radar.services.radar import reprocessar_base
 CANDIDATOS_PADRAO = [
     Path(settings.BASE_DIR) / "data" / "ranking_pagadores.csv",
     Path(settings.BASE_DIR) / "radar" / "fixtures" / "ranking_pagadores.csv",
-    Path(r"C:\Users\Micro\source\repos\PL\nicho-municipal\exports\ranking_pagadores.csv"),
 ]
+if os.environ.get("DSO_CSV", "").strip():
+    CANDIDATOS_PADRAO.append(Path(os.environ["DSO_CSV"].strip()))
 
 
 def _dec(val):

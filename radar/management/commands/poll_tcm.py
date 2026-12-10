@@ -49,7 +49,7 @@ class Command(BaseCommand):
         )
         self.stdout.write(
             self.style.SUCCESS(
-                f"TCM-BA ({resumo['municipios']} municípios): {res['recebidos']} recebidos, "
-                f"{resumo['novos']} novos, {res['alertas']} alertas, {res['ignorados']} ignorados."
+                f"TCM-BA ({resumo['municipios']} municípios): {resumo['recebidos']} recebidos, "
+                f"{resumo['novos']} novos, {resumo['alertas']} alertas, {resumo['ignorados']} ignorados."
             )
         )

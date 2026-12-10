@@ -59,6 +59,31 @@ python manage.py runserver
 
 ## Preparação para produção / PaaS gratuita
 
+- **SECRET_KEY e DEBUG obrigatórios:** `DEBUG` tem padrão `False` e, com
+  `DEBUG=False`, subir sem `SECRET_KEY` própria no ambiente derruba o app
+  (`ImproperlyConfigured`) — a chave de fallback do código nunca pode ir
+  para produção. Para desenvolvimento local, defina `DEBUG=True` no `.env`.
+- **Release automático:** o `Procfile` tem `release: python manage.py
+  migrate --noinput && python manage.py collectstatic --noinput`, então
+  migração e estáticos rodam antes do web dyno em cada deploy.
+- **PCA best-effort:** se o PCA do PNCP falhar (ex.: 403 no
+  `/api/consulta/v1/pca/atualizacao`), o `poll_pncp --pca` registra
+  "PCA indisponível" no `ColetaLog` e sai com código 0, sem derrubar a
+  coleta principal.
+- **Municípios do anel a partir de um clone limpo:** a lista dos 75 não
+  está versionada (os dados vivem no nicho-municipal). Na máquina com o
+  nicho-municipal, exporte e importe:
+
+```bash
+python tools/export_municipios_anel.py \
+    --parquet ../nicho-municipal/20_conformed/dim_municipio_alvo.parquet \
+    --saida data/municipios_anel.csv
+python manage.py load_municipios --csv data/municipios_anel.csv --limpar-anel
+```
+
+  O script exige o `dim_municipio_alvo` (138 candidatos, com `no_anel`) e
+  recusa o `dim_municipio_ba` (sem a classificação do anel).
+
 - **Autenticação obrigatória (`@login_required`):** todas as páginas e endpoints de coleta (`/`, `/atualizar/`, `/atualizar-tcm/`, `/pca/`, `/municipios/`, `/contratacao/...`) exigem usuário autenticado via `/contas/login/` (mesma base de usuários do `/admin/`). Apenas `/healthz/` permanece público para healthcheck de PaaS.
 - **PostgreSQL via `DATABASE_URL`:** em PaaS com disco efêmero, defina `DATABASE_URL` (ex.: Neon, Supabase, Render Postgres) para persistir o banco via `dj-database-url` + `psycopg`. Sem `DATABASE_URL`, usa `db.sqlite3`.
 - **Coleta pesada fora do worker HTTP:** o botão **Atualizar base** na web é limitado a **1–3 dias** (`RADAR_WEB_MAX_DIAS=3`) para evitar timeout/rate-limit no worker HTTP. Coletas maiores devem rodar via cron/job externo:
