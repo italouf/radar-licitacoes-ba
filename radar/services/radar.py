@@ -724,9 +724,17 @@ def coletar_pncp(
                 PNCPClient.salvar_checkpoint(checkpoint_path, checkpoint)
 
         if pca and not dry_run:
-            pca_criados = coletar_pca(client=client, data_inicial=data_inicial, data_final=data_final, uf=uf)
-            if stdout is not None:
-                stdout.write(f"PCA: {pca_criados} itens coletados.")
+            try:
+                pca_criados = coletar_pca(client=client, data_inicial=data_inicial, data_final=data_final, uf=uf)
+            except Exception as exc:  # noqa: BLE001 — PCA é best-effort: não derruba a coleta principal
+                erros.append(f"PCA indisponível: {exc}")
+                if stdout is not None:
+                    stdout.write(
+                        f"PCA indisponível ({exc}); coleta principal preservada."
+                    )
+            else:
+                if stdout is not None:
+                    stdout.write(f"PCA: {pca_criados} itens coletados.")
 
         concluiu_tudo = True
     except Exception as exc:  # noqa: BLE001 — registra o erro no log e re-levanta

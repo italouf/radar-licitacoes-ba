@@ -5,18 +5,32 @@ definida (ex.: PostgreSQL gratuito em PaaS), usa dj-database-url. Segredos
 e chaves de API vêm de variáveis de ambiente (arquivo .env via python-dotenv).
 """
 import os
+import sys
 from pathlib import Path
 
 import dj_database_url
+from django.core.exceptions import ImproperlyConfigured
 from dotenv import load_dotenv
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 load_dotenv(BASE_DIR / ".env")
 
-SECRET_KEY = os.environ.get(
-    "SECRET_KEY", "django-insecure-troque-esta-chave-em-producao"
-)
-DEBUG = os.environ.get("DEBUG", "True").lower() in ("1", "true", "yes")
+SECRET_KEY_FALLBACK = "django-insecure-troque-esta-chave-em-producao"
+SECRET_KEY = os.environ.get("SECRET_KEY", SECRET_KEY_FALLBACK)
+DEBUG = os.environ.get("DEBUG", "False").lower() in ("1", "true", "yes")
+# Em produção (DEBUG=False) a SECRET_KEY precisa vir do ambiente: subir com
+# o fallback conhecido deixaria sessões e CSRF comprometidos. Os testes usam
+# banco descartável e chave própria do runner, por isso ficam de fora.
+if (
+    not DEBUG
+    and SECRET_KEY == SECRET_KEY_FALLBACK
+    and "test" not in sys.argv
+    and "pytest" not in sys.argv[0]
+):
+    raise ImproperlyConfigured(
+        "Defina SECRET_KEY no ambiente para rodar com DEBUG=False "
+        "(gere uma com get_random_secret_key e coloque no .env)."
+    )
 ALLOWED_HOSTS = [
     h.strip()
     for h in os.environ.get("ALLOWED_HOSTS", "127.0.0.1,localhost").split(",")

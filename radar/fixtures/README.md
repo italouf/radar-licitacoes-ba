@@ -21,8 +21,16 @@ Vera Cruz — e **61** candidatos com `no_anel=False` fora do raio/na borda).
 Para carregar os 138 candidatos em `data/municipios_anel.csv` (ignorado no Git):
 
 ```bash
+python tools/export_municipios_anel.py \
+    --parquet ../nicho-municipal/20_conformed/dim_municipio_alvo.parquet \
+    --saida data/municipios_anel.csv
 python manage.py load_municipios --csv data/municipios_anel.csv --limpar-anel
 ```
+
+O script `tools/export_municipios_anel.py` (versionado neste repo) exige o
+`dim_municipio_alvo` com a coluna `no_anel` e valida 138 linhas (75 no anel,
+IBGE de 7 dígitos, sem duplicatas, Itaparica e Vera Cruz como ferry). Ele
+recusa o `dim_municipio_ba.parquet`, que não tem a classificação do anel.
 
 ## DSO / Risco de Pagamento — EXPORTADO DE `mart_pagador`
 O histórico de dias entre liquidação e pagamento (`ranking_pagadores.csv` no
